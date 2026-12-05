@@ -350,7 +350,11 @@ class _SourcePageState extends State<SourcePage> {
                 ? Icons.library_add_outlined
                 : Icons.lock_outline,
           ),
-          label: const Text('Select several files · Pro'),
+          label: Text(
+            session.features.communityBuild
+                ? 'Select several files'
+                : 'Select several files · Pro',
+          ),
         ).nativeUiId(NativeUiIds.sourceSelectFiles),
         if (session.source != null &&
             session.features.allows(AppFeature.batch)) ...[

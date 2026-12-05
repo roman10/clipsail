@@ -12,6 +12,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'package:video_converter/app/converter_app.dart';
 import 'package:video_converter/app/conversion_task.dart';
 import 'package:video_converter/app/feature_policy.dart';
+import 'package:video_converter/commerce/commerce_configuration.dart';
 import 'package:video_converter/features/batch/batch_review_page.dart';
 import 'package:video_converter/features/configure/compression_sample_controller.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
@@ -181,6 +182,35 @@ void main() {
       expect(fixture.session.queue.record, isNull);
     },
   );
+
+  testWidgets('Community batch picker is enabled and has no Pro label', (
+    tester,
+  ) async {
+    largeViewport(tester);
+    final fixture = (await tester.runAsync(
+      () => SessionFixture.create(
+        features: const FeaturePolicy(
+          configuration: CommerceConfiguration(
+            platform: TargetPlatform.android,
+            releaseMode: true,
+            communityBuild: true,
+          ),
+        ),
+      ),
+    ))!;
+    addTearDown(() => disposeWidgetSession(tester, fixture));
+    await tester.pumpWidget(
+      MaterialApp(home: SourcePage(loadSession: () async => fixture.session)),
+    );
+    await tester.pumpAndSettle();
+
+    final picker = node(
+      tester,
+      NativeUiIds.sourceSelectFiles,
+    ).getSemanticsData();
+    expect(picker.label, 'Select several files');
+    expect(picker.hasAction(SemanticsAction.tap), isTrue);
+  });
 
   testWidgets(
     'actual Batch Review Add identifier preserves enabled and disabled admission',
