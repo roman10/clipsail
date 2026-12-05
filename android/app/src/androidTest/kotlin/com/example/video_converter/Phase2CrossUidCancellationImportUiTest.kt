@@ -1,0 +1,435 @@
+package com.example.video_converter
+
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import org.json.JSONObject
+import org.json.JSONArray
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.time.Duration
+import java.time.Instant
+
+/** Disabled three-grant user cancellation journey. Never Add to queue, Start, edit,
+ * export, reseed, install or restore. Host independently owns preservation.
+ * Stale-node retries wrap reads only; all taps/back/scroll are single actions.
+ * Host must separately freeze a fresh baseline, exact artifacts and case permit. */
+@RunWith(AndroidJUnit4::class)
+class Phase2CrossUidCancellationImportUiTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+    private val source = "9fb81b8285fe4b6047c8e19ab3d1ac0d3ce3920a"
+    private val apkSHA = ""
+    private val compileSHA = ""
+    private val donorCandidateSHA = "" // Requires an actual distinct donor compile.
+    private val runtimeReleased = false // No compile/runtime qualification.
+    private val fixtureSHA = CrossUidCancellationContract.fixtureSHA
+    private val fixtureBytes = CrossUidCancellationContract.fixtureBytes
+    private val stages = CrossUidCancellationContract.stages
+    private val resolverLabel = "ClipSail Dev"
+    private val resolvedComponent = "com.example.video_converter/com.example.video_converter.MainActivity"
+    private lateinit var evidence: File
+    private lateinit var run: String
+    private lateinit var donorPrefixSHA: String
+    private var donorPrefixBytes = 0L
+    private var resolverSelected = false
+    private var canceledJournal = JSONObject()
+    private var cancelTapCount = 0
+    private var receiptPhase = "copying"
+    private var started = 0L
+    private var stageIndex = 0
+    private var priorJobs = emptyMap<String, String>()
+    private var priorInputs = emptySet<String>()
+    private var priorDomain = emptyMap<String, String>()
+    private var priorDomainMetadata = emptyMap<String, String>()
+    private var priorInputFiles = emptySet<String>()
+    private var receipts = JSONArray()
+        private fun hash(file: File): String {
+        check(file.isFile && !Files.isSymbolicLink(file.toPath()))
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { stream ->
+            val buffer = ByteArray(65536)
+            while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun hex(value: String, length: Int) = value.matches(Regex("[a-f0-9]{$length}"))
+    private fun keys(json: JSONObject) = json.keys().asSequence().toSet()
+    private fun flag(json: JSONObject, key: String) = json.opt(key) is Boolean && json.get(key) == true
+    private fun json(file: File): JSONObject {
+        check(file.canonicalFile == file.absoluteFile && file.isFile && !Files.isSymbolicLink(file.toPath()))
+        check(file.length() > 0 && file.length() <= 65536)
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
+    private fun owned(relative: String): File {
+        require(!relative.startsWith('/') && relative.split('/').none { it.isEmpty() || it == "." || it == ".." })
+        val base = context.filesDir.canonicalFile // Android's trusted Context path may contain platform aliases.
+        var current = base
+        require(base.isDirectory && !Files.isSymbolicLink(base.toPath()))
+        for (part in relative.split('/')) { current = File(current, part); require(!Files.isSymbolicLink(current.toPath())) }
+        require(current.canonicalPath.startsWith(base.path + "/"))
+        return current
+    }
+    private fun jobs(): Map<String, JSONObject> = owned("jobs").listFiles().orEmpty().filter { it.extension == "json" }
+        .associate { it.nameWithoutExtension to json(it) }
+    private fun jobHashes() = owned("jobs").listFiles().orEmpty().filter { it.extension == "json" }
+        .associate { it.nameWithoutExtension to hash(it) }
+    private fun inputs(): Set<String> = owned("inputs").listFiles().orEmpty().map {
+        check(it.isDirectory && !Files.isSymbolicLink(it.toPath()) && (it.name.startsWith("import-") || it.name.startsWith("pending-import-"))); it.name
+    }.filter { it.startsWith("import-") }.toSet()
+    private fun ownForeground() = check(device.currentPackageName == context.packageName) { "Unrelated foreground application" }
+    private fun labels(label: String): List<UiObject2> = SharingV3Observation.read { (
+        device.findObjects(By.pkg(context.packageName).desc(label)) + device.findObjects(By.pkg(context.packageName).text(label))
+    ).distinctBy { it.visibleBounds.toShortString() + it.className + it.contentDescription + it.text } }
+    private fun actions(label: String): List<UiObject2> = SharingV3Observation.read { labels(label).filter { it.isEnabled && it.isClickable && it.visibleBounds.height() >= 40 } }
+    private fun has(label: String) = SharingV3Observation.read { labels(label).any { it.visibleBounds.height() > 0 } }
+    private fun await(label: String, timeout: Long = 90000, condition: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < until) { if (SharingV3Observation.read { condition() }) return; SystemClock.sleep(100) }
+        capture("timeout"); throw AssertionError(label)
+    }
+    private fun capture(name: String) {
+        if (!::evidence.isInitialized) return
+        device.dumpWindowHierarchy(File(evidence, "$name.xml")); check(device.takeScreenshot(File(evidence, "$name.png")))
+    }
+    private fun assertPriorJobs() {
+        val current = jobHashes()
+        for ((id, digest) in priorJobs) assertEquals("Prior job changed: $id", digest, current[id])
+        assertEquals("No Add to queue is authorized", priorJobs.keys, current.keys)
+    }
+    private fun library() {
+        await("Loaded selected Library", 45000) {
+            ownForeground()
+            val tabs = (actions("Library\nTab 1 of 3") + actions("Library\\nTab 1 of 3")).distinctBy { it.visibleBounds.toShortString() }
+            tabs.size == 1 && tabs.single().isSelected && tabs.single().visibleBounds.top > device.displayHeight * .75 &&
+                actions("Add media").size == 1 && !device.hasObject(By.pkg(context.packageName).descStartsWith("Loading saved jobs")) &&
+                !device.hasObject(By.pkg(context.packageName).textStartsWith("Loading saved jobs"))
+        }
+    }
+
+    private fun domainHashes(content: Boolean = true): Map<String, String> {
+        val result = sortedMapOf<String, String>()
+        for (name in listOf("jobs", "results", "exports", "export-attempts", "queue")) {
+            val root = owned(name)
+            if (!root.exists()) continue
+            root.walkTopDown().forEach { file ->
+                check(!Files.isSymbolicLink(file.toPath()))
+                if (file.isFile) result[file.relativeTo(context.filesDir.canonicalFile).path] = if (content) hash(file) else "${file.length()}:${file.lastModified()}"
+                else check(file.isDirectory)
+            }
+        }
+        return result
+    }
+    private fun noAdmission(full: Boolean = false) {
+        assertPriorJobs()
+        assertEquals("Durable inventory/metadata must remain unchanged", priorDomainMetadata, domainHashes(content = false))
+        if (full) assertEquals("Durable jobs/results/queue/exports must remain byte-exact", priorDomain, domainHashes())
+    }
+    private fun inputFiles(): Set<String> = listOf("inputs", "input-attempts", "input-retention").flatMap { name ->
+        val root = owned(name)
+        if (!root.exists()) emptyList() else root.walkTopDown().filter { file ->
+            check(!Files.isSymbolicLink(file.toPath())); file.isFile
+        }.map { it.relativeTo(context.filesDir.canonicalFile).path }.toList()
+    }.toSet()
+    private fun inputBoundary(beforeImport: Boolean) {
+        assertTrue(inputFiles().containsAll(priorInputFiles))
+        if (beforeImport) { assertEquals(priorInputs, inputs()); assertEquals(priorInputFiles, inputFiles()) }
+        // The exact active pending tree and settled five-file graph require the host raw audit.
+        else { assertEquals(receipts.toString(), copiedReceipts(receiptPhase).toString()) }
+    }
+    /** Resolve an exact label to its own clickable ancestor, never coordinates. */
+    private fun clickable(label: String): List<UiObject2> = SharingV3Observation.read {
+        val exactLabels = if (label.contains('\n')) (labels(label) + labels(label.replace("\n", "\\n"))) else labels(label)
+        exactLabels.distinctBy { it.visibleBounds.toShortString() }.mapNotNull { child ->
+            var row: UiObject2? = child
+            while (row != null && !row!!.isClickable) row = row!!.parent
+            row?.takeIf { it.isEnabled && it.visibleBounds.height() >= 40 && it.visibleBounds.width() > 0 && it.visibleBounds.contains(child.visibleBounds) }
+        }.distinctBy { it.visibleBounds.toShortString() }
+    }
+    private fun stable(label: String, scroll: Boolean = false): UiObject2 {
+        ownForeground()
+        if (scroll) {
+            var found = clickable(label).isNotEmpty()
+            for (direction in listOf(Direction.DOWN, Direction.UP)) {
+                repeat(12) {
+                    if (!found) {
+                        val scrolls = device.findObjects(By.pkg(context.packageName).scrollable(true)); check(scrolls.size <= 1)
+                        if (scrolls.size == 1) scrolls.single().scroll(direction, .3f)
+                        device.waitForIdle(300); ownForeground(); found = clickable(label).isNotEmpty()
+                    }
+                }
+                if (found) break
+            }
+        }
+        var previous: android.graphics.Rect? = null
+        var since = 0L
+        var settled: android.graphics.Rect? = null
+        await("Unique enabled exact action stable 400ms: $label", 15000) {
+            ownForeground(); noAdmission()
+            val rows = clickable(label); check(rows.size <= 1)
+            val rect = rows.singleOrNull()?.visibleBounds
+            if (rect == null || rect.left < 0 || rect.right > device.displayWidth || rect.top < 0 || rect.bottom > device.displayHeight) { previous = null; since = 0; false }
+            else {
+                val now = SystemClock.elapsedRealtime()
+                if (previous != rect) { previous = android.graphics.Rect(rect); since = now; false }
+                else if (now - since >= 400) { settled = android.graphics.Rect(rect); true } else false
+            }
+        }
+        capture("before-action-${stageIndex}-${label.hashCode()}")
+        val rows = clickable(label); assertEquals(1, rows.size); assertEquals(settled, rows.single().visibleBounds)
+        return rows.single()
+    }
+    private fun measuredExact(label: String) {
+        for (direction in listOf(Direction.DOWN, Direction.UP)) repeat(12) {
+            ownForeground(); noAdmission()
+            if (has(label)) return
+            val scrolls = device.findObjects(By.pkg(context.packageName).scrollable(true)); check(scrolls.size <= 1)
+            if (scrolls.size == 1) scrolls.single().scroll(direction, .3f)
+            device.waitForIdle(300)
+        }
+        capture("missing-exact-fact"); error("Exact source-derived fact missing: $label")
+    }
+
+    @Before fun launch() {
+        // The separately compiled observer still requires every case-bound
+        // source, device and host-preflight check before delivery.
+        check(runtimeReleased) { "SEND_MULTIPLE observer runtime release not granted" }
+        require(hex(apkSHA, 64) && hex(donorCandidateSHA, 64) && hex(compileSHA, 64))
+        val args = InstrumentationRegistry.getArguments()
+        assertEquals("current9fb-cross-uid-active-copy-user-cancellation-v1", args.getString("phase2CancellationPermit"))
+        assertEquals("emulator-5592", args.getString("phase2CancellationSerial"))
+        assertEquals("video_converter_phase0_16kb", device.executeShellCommand("getprop ro.boot.qemu.avd_name").trim())
+        assertEquals("1", device.executeShellCommand("getprop ro.kernel.qemu").trim())
+        assertEquals("16384", device.executeShellCommand("getconf PAGE_SIZE").trim())
+        assertEquals("2000", device.executeShellCommand("id -u").trim())
+        assertTrue(Build.VERSION.SDK_INT >= 33)
+        assertEquals("com.example.video_converter", context.packageName)
+        assertTrue(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertEquals(apkSHA, hash(File(context.applicationInfo.sourceDir)))
+        // App package visibility does not authorize querying the donor before
+        // interaction. Read the owned installed package through shell2000,
+        // which the host independently verifies; never change app queries.
+        val paths = device.executeShellCommand("pm path dev.clipsail.senddonor").trim().lines()
+        check(paths.size == 1 && paths.single().matches(Regex("package:/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk")))
+        val donorAPKPath = paths.single().removePrefix("package:")
+        // UiAutomation splits arguments itself; shell quotes become literal
+        // filename bytes. The strict pm-path allowlist above excludes spaces.
+        val donorHash = device.executeShellCommand("sha256sum $donorAPKPath").trim().split(Regex("\\s+"))
+        check(donorHash.size == 2); assertEquals(donorCandidateSHA, donorHash[0]); assertEquals(donorAPKPath, donorHash[1])
+        val donorPackages = device.executeShellCommand("pm list packages -U dev.clipsail.senddonor").trim().lines().filter { it.startsWith("package:dev.clipsail.senddonor uid:") }
+        check(donorPackages.size == 1)
+        val donorPackage = donorPackages.single()
+        val donorUID = checkNotNull(Regex("package:dev\\.clipsail\\.senddonor uid:([0-9]+)").matchEntire(donorPackage)).groupValues[1].toInt()
+        run = checkNotNull(args.getString("phase2CancellationCaseRun")); require(hex(run, 32))
+        val raw = checkNotNull(args.getString("phase2CancellationBinding")); require(raw.toByteArray(Charsets.UTF_8).size <= 16384)
+        val b = JSONObject(raw)
+        assertEquals(setOf("caseRun", "productSource", "apkSHA256", "compileBindingSHA256", "fixtureSHA256", "donorAPK_SHA256", "receiverBaselineManifestSHA256", "donorBaselineManifestSHA256", "receiverPriorFileCount", "donorPriorFileCount", "donorEventsPrefixSHA256", "donorEventsPrefixBytes", "receiverUID", "donorUID", "preflightPassed", "receiverAppLabel", "inboundAction", "resolvedReceiverComponent"), keys(b))
+        for ((key, expected) in mapOf("caseRun" to run, "productSource" to source, "apkSHA256" to apkSHA, "compileBindingSHA256" to compileSHA, "fixtureSHA256" to fixtureSHA, "donorAPK_SHA256" to donorCandidateSHA, "receiverAppLabel" to resolverLabel, "inboundAction" to Intent.ACTION_SEND_MULTIPLE, "resolvedReceiverComponent" to resolvedComponent)) assertEquals(expected, b.getString(key))
+        assertTrue(flag(b, "preflightPassed"))
+        for (key in listOf("receiverBaselineManifestSHA256", "donorBaselineManifestSHA256", "donorEventsPrefixSHA256")) require(hex(b.getString(key), 64))
+        for (key in listOf("receiverPriorFileCount", "donorPriorFileCount", "donorEventsPrefixBytes", "receiverUID", "donorUID")) require(b.opt(key) is Int || b.opt(key) is Long)
+        require(b.getLong("receiverPriorFileCount") > 0 && b.getLong("donorPriorFileCount") > 0)
+        donorPrefixSHA = b.getString("donorEventsPrefixSHA256"); donorPrefixBytes = b.getLong("donorEventsPrefixBytes")
+        require(donorPrefixBytes in 1299L..60000L)
+        assertEquals(android.os.Process.myUid(), b.getInt("receiverUID")); assertEquals(donorUID, b.getInt("donorUID")); assertNotEquals(b.getInt("receiverUID"), b.getInt("donorUID"))
+        assertTrue(jobs().values.none { it.getString("state") in setOf("inspecting", "processing", "validating") })
+        priorJobs = jobHashes(); priorInputs = inputs(); priorInputFiles = inputFiles(); priorDomain = domainHashes(); priorDomainMetadata = domainHashes(content = false)
+        val external = checkNotNull(context.getExternalFilesDir(null)).canonicalFile
+        check(external.isDirectory && !Files.isSymbolicLink(external.toPath()))
+        val parent = File(external, "phase2-android-crossuid-cancellation")
+        check(!Files.isSymbolicLink(parent.toPath()) && parent.canonicalFile == parent.absoluteFile)
+        val fresh = File(parent, run); check(!fresh.exists() && fresh.mkdirs()); check(fresh.canonicalFile == fresh.absoluteFile)
+        evidence = fresh
+        started = SystemClock.elapsedRealtime()
+        context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue(device.wait(Until.hasObject(By.pkg(context.packageName)), 30000))
+        library(); capture("initial-loaded-library")
+        // Do not change layout or generate thumbnails. Initial controls must
+        // prove the already selected List mode, before they scroll offscreen.
+        val list = labels("List view"); assertEquals(1, list.size); assertTrue(list.single().isSelected)
+        val grid = labels("Grid view"); assertEquals(1, grid.size); assertFalse(grid.single().isSelected)
+        noAdmission()
+    }
+    @After fun retain() {
+        if (!::evidence.isInitialized) return
+        capture("final"); noAdmission(full = true)
+        if (receipts.length() == 1) assertEquals(receipts.toString(), copiedReceipts(receiptPhase).toString())
+        // Host always retains backups and independently restores all four APKs.
+        // No cleanup, provider call, import cancellation or deletion here.
+    }
+
+    private fun actualDelivery() {
+        context.startActivity(Intent().setComponent(android.content.ComponentName("dev.clipsail.senddonor", "dev.clipsail.senddonor.CancellationShareActivity"))
+            .putExtra("delivery", run).putExtra("eventsPrefixBytes", donorPrefixBytes).putExtra("eventsPrefixSHA256", donorPrefixSHA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue(device.wait(Until.hasObject(By.pkg("dev.clipsail.senddonor")), 15000))
+        val donorButton = "Share 3 cancellation-test clips with ClipSail"
+        var prior: android.graphics.Rect? = null; var since = 0L
+        await("Exact donor button stable 400ms", 15000) {
+            check(device.currentPackageName == "dev.clipsail.senddonor")
+            val rows = device.findObjects(By.pkg("dev.clipsail.senddonor").desc(donorButton)).filter { it.isEnabled && it.isClickable && it.visibleBounds.height() >= 40 }
+            check(rows.size <= 1)
+            val rect = rows.singleOrNull()?.visibleBounds
+            if (rect == null) false else {
+                val now = SystemClock.elapsedRealtime()
+                if (rect != prior) { prior = android.graphics.Rect(rect); since = now; false } else now - since >= 400
+            }
+        }
+        capture("before-real-donor-share")
+        val donorRows = device.findObjects(By.pkg("dev.clipsail.senddonor").desc(donorButton)).filter { it.isEnabled && it.isClickable }
+        assertEquals(1, donorRows.size); assertEquals(prior, donorRows.single().visibleBounds); donorRows.single().click()
+        val until = SystemClock.elapsedRealtime() + 15000
+        var target: UiObject2? = null; prior = null; since = 0L
+        while (SystemClock.elapsedRealtime() < until) {
+            val foreground = device.currentPackageName
+            if (foreground == context.packageName) break
+            if (foreground !in setOf("dev.clipsail.senddonor", "android", "com.android.intentresolver")) {
+                capture("unexpected-multiple-share-foreground")
+                error("Unrelated multiple-share foreground: $foreground")
+            }
+            if (foreground != "dev.clipsail.senddonor") {
+                val candidate = SharingV3Observation.read {
+                    val found = (device.findObjects(By.pkg(foreground).text(resolverLabel)) + device.findObjects(By.pkg(foreground).desc(resolverLabel))).distinctBy { it.visibleBounds.toShortString() }
+                    check(found.size <= 1)
+                    found.singleOrNull()?.let { label ->
+                        var row: UiObject2? = label
+                        while (row != null && !row!!.isClickable) row = row!!.parent
+                        row?.takeIf { it.isEnabled && it.visibleBounds.height() >= 40 && it.visibleBounds.contains(label.visibleBounds) }?.let { it to android.graphics.Rect(it.visibleBounds) }
+                    }
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (candidate == null) { prior = null; since = now }
+                else if (prior != candidate.second) { prior = candidate.second; since = now }
+                else if (now - since >= 400) { target = candidate.first; break }
+            }
+            SystemClock.sleep(100)
+        }
+        if (target != null) { capture("before-resolver-selection"); target!!.click(); resolverSelected = true }
+        // The sole actual OS match may open directly; report false in that path.
+        await("Three-item cancellation arrival without copy") { device.currentPackageName == context.packageName && has("3 shared files. Choose files to review.") && clickable("Choose file").size == 1 }
+        capture("multiple-arrival"); checkpoint(stages[0])
+        stable("Choose file").click()
+        await("Pro multi-import choice, before import") { ownForeground(); has("Review shared files") && clickable("Import all 3 shared files").size == 1 }
+        capture("multiple-choice")
+        stable("Import all 3 shared files").click() // Exactly one explicit acquisition gesture.
+    }
+
+    private fun copiedReceipts(phase: String): JSONArray {
+        require(phase in setOf("copying", "canceled"))
+        val added = inputs() - priorInputs; check(added.size == 1)
+        val values = added.map { directory ->
+            val attempt = directory.removePrefix("import-")
+            check(attempt.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")))
+            val receiptFile = owned("inputs/$directory/input.json"); val r = json(receiptFile)
+            check(keys(r) == setOf("schemaVersion", "attempt", "kind", "file", "bytes", "sha256", "displayName"))
+            check(r.opt("schemaVersion") is Int && r.getInt("schemaVersion") == 1 && r.getString("attempt") == attempt)
+            check(r.getString("kind") == "files" && r.getString("file") == "source.media")
+            check((r.opt("bytes") is Int || r.opt("bytes") is Long) && r.getLong("bytes") == fixtureBytes && r.getString("sha256") == fixtureSHA)
+            val media = owned("inputs/$directory/source.media"); check(media.length() == fixtureBytes && hash(media) == fixtureSHA)
+            val journalFile = owned("input-attempts/$attempt.json"); val j = json(journalFile)
+            check(keys(j) == setOf("schemaVersion", "attempt", "kind", "phase", "error"))
+            check(j.opt("schemaVersion") is Int && j.getInt("schemaVersion") == 1 && j.getString("attempt") == attempt && j.getString("kind") == "files" && j.getString("phase") == "staged" && j.isNull("error"))
+            val ledgerFile = owned("input-retention/$attempt.json")
+            if (phase == "canceled") {
+            val l = json(ledgerFile)
+            check(keys(l) == setOf("schemaVersion", "attempt", "bytes", "sha256", "startedAt", "expiresAt", "expired"))
+            check(l.opt("schemaVersion") is Int && l.getInt("schemaVersion") == 1 && l.getString("attempt") == attempt && l.getString("sha256") == fixtureSHA)
+            check((l.opt("bytes") is Int || l.opt("bytes") is Long) && l.getLong("bytes") == fixtureBytes && l.opt("expired") is Boolean && !l.getBoolean("expired"))
+            check(Duration.between(Instant.parse(l.getString("startedAt")), Instant.parse(l.getString("expiresAt"))) == Duration.ofDays(7))
+            } else check(!ledgerFile.exists())
+            JSONObject().put("attempt", attempt).put("displayName", r.getString("displayName")).put("bytes", fixtureBytes).put("sha256", fixtureSHA)
+                .put("receiptSHA256", hash(receiptFile)).put("journalSHA256", hash(journalFile)).put("ledgerSHA256", if (phase == "canceled") hash(ledgerFile) else JSONObject.NULL)
+        }
+        check(values.map { it.getString("displayName") }.toSet() == CrossUidCancellationContract.names.toSet())
+        val result = JSONArray()
+        for ((index, name) in CrossUidCancellationContract.names.withIndex()) result.put(values.single { it.getString("displayName") == name }.put("index", 0))
+        CrossUidCancellationContract.validateVector(stages[if (phase == "canceled") 2 else 1], result)
+        return result
+    }
+    private fun firstReceiptAndJournal(phase: String): Boolean {
+        val added = inputs() - priorInputs; check(added.size <= 1)
+        if (added.size != 1) return false
+        // Pending publication is not a malformed committed receipt. Wait only
+        // for absent receipt/journal/ledger or a real nonterminal journal.
+        for (directory in added) {
+            val attempt = directory.removePrefix("import-")
+            val r = owned("inputs/$directory/input.json"); val j = owned("input-attempts/$attempt.json"); val l = owned("input-retention/$attempt.json")
+            if (!r.exists() || !j.exists() || (phase == "canceled" && !l.exists())) return false
+            if (json(j).getString("phase") != "staged") return false
+        }
+        receipts = copiedReceipts(phase)
+        receiptPhase = phase
+        val staged = (0 until receipts.length()).map { receipts.getJSONObject(it).getString("attempt") }.toSet()
+        val extra = (inputFiles() - priorInputFiles).filter { it.startsWith("input-attempts/") && it.removePrefix("input-attempts/").removeSuffix(".json") !in staged }
+        if (extra.size != 1) return false
+        val f = owned(extra.single()); val j = json(f)
+        check(keys(j) == setOf("schemaVersion", "attempt", "kind", "phase", "error"))
+        check(j.opt("schemaVersion") is Int && j.getInt("schemaVersion") == 1 && j.getString("kind") == "files")
+        if (j.getString("phase") != phase) return false
+        check(if (phase == "copying") j.isNull("error") else j.getString("error") == "canceled")
+        val attempt = j.getString("attempt")
+        check(attempt.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")) && attempt !in staged)
+        check(extra.single() == "input-attempts/$attempt.json" && !owned("inputs/import-$attempt").exists())
+        if (phase == "canceled") check(!owned("inputs/pending-import-$attempt").exists())
+        canceledJournal = JSONObject().put("attempt", attempt).put("phase", phase).put("journalSHA256", hash(f))
+        return true
+    }
+    private fun checkpoint(stage: String) {
+        capture(stage)
+        check(stageIndex < stages.size && stages[stageIndex] == stage)
+        ownForeground(); noAdmission(full = true)
+        val beforeImport = stageIndex == 0
+        inputBoundary(beforeImport)
+        if (!beforeImport) assertEquals(receipts.toString(), copiedReceipts(receiptPhase).toString())
+        CrossUidCancellationContract.validateVector(stage, receipts)
+        val marker = JSONObject().put("caseRun", run).put("productSource", source).put("apkSHA256", apkSHA).put("compileBindingSHA256", compileSHA)
+            .put("stage", stage).put("stageIndex", stageIndex).put("elapsedMs", SystemClock.elapsedRealtime() - started).put("fixtureSHA256", fixtureSHA)
+            .put("delivery", run).put("donorAPK_SHA256", donorCandidateSHA).put("intentAction", Intent.ACTION_SEND_MULTIPLE).put("resolvedReceiverComponent", resolvedComponent)
+            .put("resolverSelectionTaken", resolverSelected).put("inputReceipts", receipts).put("cancelTapCount", cancelTapCount)
+            .put("expectedDonorOpenIndices", if (beforeImport) JSONArray() else JSONArray().put(0).put(1))
+            .put("expectedSuccessfulOpenIndices", if (beforeImport) JSONArray() else JSONArray().put(0)).put("activeOrCanceledJournal", canceledJournal)
+            .put("settledNewInputFiles", if (stageIndex == 2) 5 else JSONObject.NULL).put("addToQueueTapCount", 0).put("queueStartTapCount", 0).put("exportConfirmationTaken", false)
+        val bytes = marker.toString().toByteArray(Charsets.UTF_8); val markerSHA = hash(bytes)
+        val path = File(evidence, "$stage-observed.json"); val pending = File(evidence, "$stage-observed.pending"); val ack = File(evidence, "$stage-host-ack.json")
+        check(!path.exists() && !pending.exists() && !ack.exists() && !Files.isSymbolicLink(ack.toPath()))
+        check(pending.createNewFile()); pending.writeBytes(bytes); check(pending.renameTo(path))
+        Log.i("Phase2CancelV1", "PHASE2_ANDROID_CROSSUID_CANCELLATION_V1_OBSERVED $marker")
+        await("Fresh source/nonce/stage-bound host ACK: $stage", 30000) {
+            noAdmission()
+            inputBoundary(beforeImport)
+            if (!ack.exists()) false else {
+                check(ack.length() in 1L..4096L)
+                CrossUidCancellationContract.validateACK(json(ack), run, source, apkSHA, stage, markerSHA); true
+            }
+        }
+        stageIndex++
+    }
+
+    @Test fun realCrossUidUserCancelDuringSecondCopyRetainsFirstAndNeverOpensThird() {
+        actualDelivery()
+        await("First committed input and second active copy, Cancel import visible", 20000) {
+            ownForeground(); noAdmission()
+            firstReceiptAndJournal("copying") && clickable("Cancel import").size == 1
+        }
+        checkpoint(stages[1]) // Host must prove donor prefix-written + copying journal before authorizing this boundary.
+        val cancel = stable("Cancel import")
+        check(firstReceiptAndJournal("copying"))
+        cancel.click(); cancelTapCount++ // Exactly one product UI cancellation; never direct cancelInput.
+        await("Canceled copy drains and first receipt remains", 30000) {
+            ownForeground(); noAdmission()
+            !has("Cancel import") && has("Add media") && firstReceiptAndJournal("canceled")
+        }
+        measuredExact("Import canceled. No files selected. 3 files need attention.")
+        checkpoint(stages[2]); assertEquals(1, cancelTapCount); noAdmission(full = true)
+    }
+}

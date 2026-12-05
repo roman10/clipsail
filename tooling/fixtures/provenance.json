@@ -1,0 +1,148 @@
+{
+  "source": "Entirely generated FFmpeg test patterns and tones. No personal or third-party recordings.",
+  "generator": "ffmpeg version 7.1.1 Copyright (c) 2000-2025 the FFmpeg developers",
+  "shipping_engine": "FFmpeg 9.0.2; host generator is independent and is not linked into the app.",
+  "files": [
+    {
+      "file": "camera.mov",
+      "bytes": 111450,
+      "sha256": "f43f9cdae9adf02ce5e52886f15ccdcda0ce6fe7a3355b9815fa57a844fa9de3"
+    },
+    {
+      "file": "disguised-playlist.mp4",
+      "bytes": 110,
+      "sha256": "f9fe7ff8dd149afeb3bda2446860dc1baa59cbbc7eb0e806382f9a07fdbe299f"
+    },
+    {
+      "file": "empty.mp4",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "hdr10.mp4",
+      "bytes": 53578,
+      "sha256": "d8c79beea5086f5d5815e552cd1e49697f23c752912835198d5c39c07c77ee9b"
+    },
+    {
+      "file": "hevc.mov",
+      "bytes": 137483,
+      "sha256": "596b6b8251b82db6ce965a6161953abc42ef7fead529864281833be9e10e3d7d"
+    },
+    {
+      "file": "hevc.mp4",
+      "bytes": 137428,
+      "sha256": "e8d303b31f5a9e4b0f8fe30b778c82b97c3474d369369f937c4d2a6a8acb7a5f"
+    },
+    {
+      "file": "high-fps.mp4",
+      "bytes": 142153,
+      "sha256": "ae5cd24b267b6e307b054b5f7912c73eef700715f629909dd4aed40daabd5219"
+    },
+    {
+      "file": "invalid.mp4",
+      "bytes": 54,
+      "sha256": "6f46a3958de945d8dc8db7d344e266bc1b7c6f195c12015c48cb1723627aaaf0"
+    },
+    {
+      "file": "landscape.mp4",
+      "bytes": 111399,
+      "sha256": "a306fc5eae66d96bf2cad6ea85e1be713e154b09c6acb9c2e255da9eb8dc58af"
+    },
+    {
+      "file": "malformed.wav",
+      "bytes": 44,
+      "sha256": "be20c113679097e9bf57434bcbc73bc1cdb12a533304e0b43ff0f10fdda5669d"
+    },
+    {
+      "file": "odd.mp4",
+      "bytes": 25454,
+      "sha256": "c04ffda1d9cc0bab296bf7392ec713f973daf715a8e8f10953ef05e21af3524c"
+    },
+    {
+      "file": "portrait.mp4",
+      "bytes": 111528,
+      "sha256": "2a192ff2adba00b3b6ec7dfff6cedb3d8b707efe0dd485737122a519461392e1"
+    },
+    {
+      "file": "protected.mp4",
+      "bytes": 114249,
+      "sha256": "d2974516caf3c0790ae541a3e81268dcd6dc8a6ab46cc8573f9874ec0dd79b4b"
+    },
+    {
+      "file": "rotation.mov",
+      "bytes": 111450,
+      "sha256": "476662969ba6c67f566a1822bc3b91dee836ea49339f81041806c6806f88092a"
+    },
+    {
+      "file": "sar.mp4",
+      "bytes": 124325,
+      "sha256": "1711a49ca1bc2a68e050d09fdeb35c74c899808421db212e9a3f901e7079711e"
+    },
+    {
+      "file": "silent.mp4",
+      "bytes": 72146,
+      "sha256": "8c231772ebe2d8553d52248277b0de6033cb05ee5d95e8ccccd969a4cff4d659"
+    },
+    {
+      "file": "stereo48.m4a",
+      "bytes": 49583,
+      "sha256": "0aa3416613586927ff4ab27489919f3bb102d7acc8681bb9f791b5974ab72fcf"
+    },
+    {
+      "file": "stereo48.mp3",
+      "bytes": 48812,
+      "sha256": "f6b0daadaacaee2dcf26d0ce9b0493f56d2c07de6e8492803e4dc8be8d193687"
+    },
+    {
+      "file": "stereo48.wav",
+      "bytes": 864102,
+      "sha256": "41f378c58aac160b5e08cc76dd439ad8972af9b7ac66a7ec677b5560c267dd5b"
+    },
+    {
+      "file": "sync.mp4",
+      "bytes": 11717,
+      "sha256": "0dcb96d4f6f7c1c11bb1e32275c625c5f35a7ce3116f3de843ff2614d98f8206"
+    },
+    {
+      "file": "tone.m4a",
+      "bytes": 27634,
+      "sha256": "b62cc96090a4ea627a311424b7b7faddb27705b7fca434a0b3a83654b6538dd3"
+    },
+    {
+      "file": "tone.mp3",
+      "bytes": 24467,
+      "sha256": "dd648a20bad84118a0f6a3000a6385c46cdd8a4a73354ea8efc7122e8cc22378"
+    },
+    {
+      "file": "tone.wav",
+      "bytes": 264678,
+      "sha256": "86ce8cac06f33fcae21d69cc4bab502157d25bdf5044d1e06781e83415f15f99"
+    },
+    {
+      "file": "truncated.mp4",
+      "bytes": 128,
+      "sha256": "f8420a6b62786588e134992331b9634b438c4e38af85bad5a0fe87ccc95fd1af"
+    },
+    {
+      "file": "uhd.mp4",
+      "bytes": 1197127,
+      "sha256": "de84eac4e11d7212c40aadd88545f2e9721c8cbc2abe5f576669f6f3f5ee5ef8"
+    },
+    {
+      "file": "vfr.mp4",
+      "bytes": 113957,
+      "sha256": "03a651d321995a5e79fbbde66543fa7508ba5115fe4ec621da082b98eabd7d09"
+    }
+  ],
+  "extensions": {
+    "generator": "scripts/extend_launch_fixtures.py",
+    "stereoProfile": {
+      "sampleRate": 48000,
+      "channels": 2,
+      "leftToneHz": 440,
+      "rightToneHz": 880,
+      "pcmBits": 24
+    },
+    "scope": "Existing WAV/MP3/M4A launch formats and malformed/disguised negative inputs only"
+  }
+}

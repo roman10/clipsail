@@ -1,0 +1,63 @@
+diff --git a/libavcodec/mediacodecenc.c b/libavcodec/mediacodecenc.c
+index 507c48d..573cfe8 100644
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -218,12 +218,23 @@ static int mediacodec_init_bsf(AVCodecContext *avctx)
+     return ret;
+ }
+ 
+-static void copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
++static int copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
+                                  uint8_t *dst, size_t size)
+ {
+     MediaCodecEncContext *s = avctx->priv_data;
+     uint8_t *dst_data[4] = {};
+     int dst_linesize[4] = {};
++    int required = av_image_get_buffer_size(avctx->pix_fmt, s->width, s->height, 1);
++
++    // A codec error may invalidate an index delivered by an earlier async
++    // callback. Never copy to a null or undersized platform buffer.
++    if (required < 0)
++        return required;
++    if (!dst || size < required) {
++        av_log(avctx, AV_LOG_ERROR, "MediaCodec input buffer unavailable or too small\n");
++        return AVERROR_EXTERNAL;
++    }
++    memset(dst, 0, required);
+ 
+     if (avctx->pix_fmt == AV_PIX_FMT_YUV420P) {
+         dst_data[0] = dst;
+@@ -244,6 +255,7 @@ static void copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
+ 
+     av_image_copy2(dst_data, dst_linesize, frame->data, frame->linesize,
+                    avctx->pix_fmt, avctx->width, avctx->height);
++    return required;
+ }
+ 
+ 
+@@ -824,7 +836,11 @@ static int mediacodec_send(AVCodecContext *avctx,
+ 
+     if (frame) {
+         input_buf = ff_AMediaCodec_getInputBuffer(codec, index, &input_size);
+-        copy_frame_to_buffer(avctx, frame, input_buf, input_size);
++        ret = copy_frame_to_buffer(avctx, frame, input_buf, input_size);
++        if (ret < 0)
++            return ret;
++        // Queue valid padded YUV bytes, not the allocation capacity.
++        input_size = ret;
+ 
+         pts = av_rescale_q(frame->pts, avctx->time_base, AV_TIME_BASE_Q);
+     } else {
+@@ -832,7 +848,11 @@ static int mediacodec_send(AVCodecContext *avctx,
+         s->eof_sent = 1;
+     }
+ 
+-    ff_AMediaCodec_queueInputBuffer(codec, index, 0, input_size, pts, flags);
++    ret = ff_AMediaCodec_queueInputBuffer(codec, index, 0, input_size, pts, flags);
++    if (ret) {
++        av_log(avctx, AV_LOG_ERROR, "MediaCodec queue input failed: %d\n", ret);
++        return AVERROR_EXTERNAL;
++    }
+     return 0;
+ }
+ 

@@ -1,0 +1,189 @@
+--- /dev/null
++++ b/NOTICES
+@@ -0,0 +1,26 @@
++Copyright 2026 ClipSail contributors (local private-input MIME patch)
++Copyright 2013 The Flutter Authors
++
++Redistribution and use in source and binary forms, with or without modification,
++are permitted provided that the following conditions are met:
++
++    * Redistributions of source code must retain the above copyright
++      notice, this list of conditions and the following disclaimer.
++    * Redistributions in binary form must reproduce the above
++      copyright notice, this list of conditions and the following
++      disclaimer in the documentation and/or other materials provided
++      with the distribution.
++    * Neither the name of Google Inc. nor the names of its
++      contributors may be used to endorse or promote products derived
++      from this software without specific prior written permission.
++
++THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
++ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
++ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
++(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
++LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
++ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+--- a/darwin/RunnerTests/VideoPlayerTests.swift
++++ b/darwin/RunnerTests/VideoPlayerTests.swift
+@@ -1118,3 +1118,52 @@
+     }
+   }
+ }
++
++// ClipSail local patch: these tests are retained with the pinned plugin source.
++// Header classification is not media validation or native playback evidence.
++@Suite struct ClipSailLocalAssetMIMETests {
++  private func header(_ major: String = "isom", _ compatible: [String] = ["isom", "iso2", "avc1", "mp41"]) -> Data {
++    let length = UInt32(16 + 4 * compatible.count)
++    var bytes = [UInt8((length >> 24) & 255), UInt8((length >> 16) & 255),
++      UInt8((length >> 8) & 255), UInt8(length & 255)]
++    bytes += Array("ftyp".utf8) + Array(major.utf8) + [0, 0, 0, 0]
++    for brand in compatible { bytes += Array(brand.utf8) }
++    return Data(bytes)
++  }
++
++  @Test func rejectsUnknownTruncatedAndAmbiguousHeaders() {
++    #expect(ClipSailLocalAssetMIME.classify(header()) == "video/mp4")
++    #expect(ClipSailLocalAssetMIME.classify(header("qt  ", ["qt  "])) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(header("isom", ["qt  "])) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(header("M4A ", ["isom"])) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(header("isom", ["xxxx"])) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(Data(header().dropLast())) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(Data(repeating: 0, count: 32)) == nil)
++    #expect(ClipSailLocalAssetMIME.classify(Data(repeating: 0, count: 4097)) == nil)
++    var extended = header()
++    extended.replaceSubrange(0..<4, with: [0, 0, 0, 1])
++    #expect(ClipSailLocalAssetMIME.classify(extended) == nil)
++  }
++
++  @Test func onlyRegularNeutralLocalFilesAreHinted() throws {
++    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
++    defer { try? FileManager.default.removeItem(at: root) }
++    let neutral = root.appendingPathComponent("source.media")
++    let plain = root.appendingPathComponent("source")
++    let explicit = root.appendingPathComponent("source.mp4")
++    let linked = root.appendingPathComponent("link.media")
++    let directory = root.appendingPathComponent("directory.media")
++    let bytes = header() + Data(repeating: 0, count: 16)
++    for file in [neutral, plain, explicit] { try bytes.write(to: file) }
++    try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: neutral)
++    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
++    #expect(ClipSailLocalAssetMIME.hint(for: neutral) == "video/mp4")
++    #expect(ClipSailLocalAssetMIME.hint(for: plain) == "video/mp4")
++    #expect(ClipSailLocalAssetMIME.hint(for: explicit) == nil)
++    #expect(ClipSailLocalAssetMIME.hint(for: linked) == nil)
++    #expect(ClipSailLocalAssetMIME.hint(for: directory) == nil)
++    #expect(ClipSailLocalAssetMIME.hint(for: URL(string: "https://example.invalid/source.media")!) == nil)
++    #expect(try Data(contentsOf: neutral) == bytes)
++  }
++}
+--- /dev/null
++++ b/darwin/video_player_avfoundation/Sources/video_player_avfoundation/ClipSailLocalAssetMIME.swift
+@@ -0,0 +1,81 @@
++// Copyright 2026 ClipSail contributors
++// Use of this source code is governed by the BSD-style license in LICENSE.
++
++import Darwin
++import Foundation
++
++/// Parser hints for committed private inputs whose neutral suffix hides BMFF.
++/// This never validates media, permits a new input format, or writes source bytes.
++enum ClipSailLocalAssetMIME {
++  static let maximumHeaderBytes = 4096
++  private static let mp4Brands: Set<String> = ["isom", "iso2", "iso6", "mp41", "mp42", "avc1"]
++
++  static func classify(_ header: Data) -> String? {
++    let bytes = [UInt8](header)
++    guard bytes.count >= 16, bytes.count <= maximumHeaderBytes,
++      Array(bytes[4..<8]) == Array("ftyp".utf8)
++    else { return nil }
++    let size = bytes[0..<4].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
++    guard Int(size) == bytes.count, (bytes.count - 16) % 4 == 0 else { return nil }
++    let major = String(bytes: bytes[8..<12], encoding: .ascii)
++    let compatible = stride(from: 16, to: bytes.count, by: 4).map {
++      String(bytes: bytes[$0..<($0 + 4)], encoding: .ascii)
++    }
++    guard let major, !compatible.contains(where: { $0 == nil }) else { return nil }
++    let brands = Set(compatible.compactMap { $0 } + [major])
++    if mp4Brands.contains(major) && brands.isSubset(of: mp4Brands) { return "video/mp4" }
++    // QuickTime, mixed/unknown and audio-only brands stay unforced until their
++    // actual native override behavior has separate qualification evidence.
++    return nil
++  }
++
++  static func hint(for url: URL) -> String? {
++    guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
++      url.query == nil, url.fragment == nil,
++      url.pathExtension.isEmpty || url.pathExtension.lowercased() == "media"
++    else { return nil }
++    let descriptor = url.withUnsafeFileSystemRepresentation { path -> Int32 in
++      guard let path else { return -1 }
++      // NONBLOCK prevents an unexpected FIFO/device from blocking before fstat.
++      return Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
++    }
++    guard descriptor >= 0 else { return nil }
++    defer { Darwin.close(descriptor) }
++    var before = stat()
++    guard fstat(descriptor, &before) == 0,
++      before.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), before.st_size >= 16,
++      let prefix = read(descriptor, count: 8)
++    else { return nil }
++    let bytes = [UInt8](prefix)
++    guard Array(bytes[4..<8]) == Array("ftyp".utf8) else { return nil }
++    let length = bytes[0..<4].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
++    guard length >= 16, Int(length) <= maximumHeaderBytes, Int64(length) <= before.st_size,
++      let header = read(descriptor, count: Int(length))
++    else { return nil }
++    var after = stat()
++    guard fstat(descriptor, &after) == 0,
++      before.st_dev == after.st_dev, before.st_ino == after.st_ino,
++      before.st_size == after.st_size,
++      before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
++      before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec
++    else { return nil }
++    return classify(header)
++  }
++
++  private static func read(_ descriptor: Int32, count: Int) -> Data? {
++    guard count > 0, count <= maximumHeaderBytes else { return nil }
++    var data = Data(count: count)
++    let complete = data.withUnsafeMutableBytes { buffer -> Bool in
++      guard let start = buffer.baseAddress else { return false }
++      var total = 0
++      while total < count {
++        let copied = pread(descriptor, start.advanced(by: total), count - total, off_t(total))
++        if copied < 0 && errno == EINTR { continue }
++        guard copied > 0 else { return false }
++        total += copied
++      }
++      return true
++    }
++    return complete ? data : nil
++  }
++}
+--- a/darwin/video_player_avfoundation/Sources/video_player_avfoundation/VideoPlayerPlugin.swift
++++ b/darwin/video_player_avfoundation/Sources/video_player_avfoundation/VideoPlayerPlugin.swift
+@@ -272,11 +272,16 @@
+ 
+   private func playerItem(with options: CreationOptions) throws -> FVPAVPlayerItem {
+     let headers = options.httpHeaders
+-    let itemOptions = headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers]
++    var itemOptions: [String: Any] = headers.isEmpty ? [:] : ["AVURLAssetHTTPHeaderFieldsKey": headers]
+     guard let url = URL(string: options.uri) else {
+       throw PigeonError(code: "video_player", message: "Invalid URI", details: nil)
+     }
+-    let asset = avFactory.urlAsset(with: url, options: itemOptions)
++    #if os(iOS)
++      if #available(iOS 17.0, *), let mime = ClipSailLocalAssetMIME.hint(for: url) {
++        itemOptions[AVURLAssetOverrideMIMETypeKey] = mime
++      }
++    #endif
++    let asset = avFactory.urlAsset(with: url, options: itemOptions.isEmpty ? nil : itemOptions)
+     return avFactory.playerItem(with: asset)
+   }
+ }

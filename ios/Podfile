@@ -1,0 +1,68 @@
+platform :ios, '17.0'
+
+# CocoaPods analytics sends network stats synchronously affecting flutter build latency.
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+# Flutter 3.47's Darwin tooling does not filter dev plugins for Release.
+# Keep generated registration for Debug, but do not link/embed test pods in
+# Profile/Release. Production registration is explicit in AppDelegate.swift.
+alias flutter_plugins_with_dev_dependencies flutter_get_plugins_list
+def flutter_get_plugins_list(metadata, platform)
+  flutter_plugins_with_dev_dependencies(metadata, platform).reject { |plugin| plugin['dev_dependency'] }
+end
+
+plugin_metadata = flutter_parse_plugins_file(File.join(__dir__, '..', '.flutter-plugins-dependencies'))
+ios_plugins = flutter_plugins_with_dev_dependencies(plugin_metadata, 'ios')
+runtime_plugins = ios_plugins.reject { |plugin| plugin['dev_dependency'] || !plugin.fetch('native_build', true) }
+unless runtime_plugins.map { |plugin| plugin['name'] }.sort == ['ffmpeg_kit_next_flutter', 'video_player_avfoundation']
+  raise 'Runtime iOS plugins changed. Update the production registrar and audited plugin set before building.'
+end
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  ios_plugins.select { |plugin| plugin['dev_dependency'] && plugin.fetch('native_build', true) }.each do |plugin|
+    platform_directory = plugin.fetch('shared_darwin_source', false) ? 'darwin' : 'ios'
+    path = Pathname.new(File.join(plugin['path'], platform_directory))
+      .relative_path_from(Pathname.new(__dir__)).to_s
+    pod plugin['name'], path: path, configurations: ['Debug']
+  end
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      # The local FFmpeg XCFrameworks currently include Apple Silicon simulator
+      # slices only. Do not ask CocoaPods to find a universal x86_64 slice.
+      config.build_settings['ARCHS[sdk=iphonesimulator*]'] = 'arm64'
+    end
+  end
+end

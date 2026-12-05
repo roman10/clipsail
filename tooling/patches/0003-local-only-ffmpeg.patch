@@ -1,0 +1,26 @@
+diff --git a/scripts/android/ffmpeg.sh b/scripts/android/ffmpeg.sh
+--- a/scripts/android/ffmpeg.sh
++++ b/scripts/android/ffmpeg.sh
+@@ -457,6 +457,9 @@
+   --nm="${NM}" \
+   --extra-libs="$(pkg-config --libs --static cpu-features)" \
+   --disable-autodetect \
++  --disable-network \
++  --disable-protocols \
++  --enable-protocol=file,pipe \
+   --enable-cross-compile \
+   --enable-pic \
+   --enable-jni \
+diff --git a/scripts/apple/ffmpeg.sh b/scripts/apple/ffmpeg.sh
+--- a/scripts/apple/ffmpeg.sh
++++ b/scripts/apple/ffmpeg.sh
+@@ -629,6 +629,9 @@
+   --nm="${NM}" \
+   --extra-ldflags="$(get_min_version_cflags)" \
+   --disable-autodetect \
++  --disable-network \
++  --disable-protocols \
++  --enable-protocol=file,pipe \
+   --enable-cross-compile \
+   --enable-pic \
+   --enable-inline-asm \

@@ -1,0 +1,6 @@
+# Unified source patches retain blank context lines and upstream whitespace.
+*.patch -whitespace
+
+# Keep the upstream LAME notices byte-for-byte.
+assets/licenses/lame-commercial-use-notice.txt -whitespace
+assets/licenses/lame-lgpl-2.0.txt -whitespace

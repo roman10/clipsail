@@ -1,0 +1,5 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
+#include "Generated.xcconfig"
+ARCHS[sdk=iphonesimulator*] = arm64
+// AppDelegate owns audited runtime registration in Profile/Release.
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) GeneratedPluginRegistrant.m

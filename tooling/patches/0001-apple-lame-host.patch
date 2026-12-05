@@ -1,0 +1,12 @@
+diff --git a/scripts/apple/lame.sh b/scripts/apple/lame.sh
+--- a/scripts/apple/lame.sh
++++ b/scripts/apple/lame.sh
+@@ -20,7 +20,7 @@ fi
+   --disable-frontend \
+   --disable-efence \
+   --disable-gtktest \
+-  --host="${HOST}" || return 1
++  --host="$(get_target_cpu)-apple-darwin" || return 1
+ 
+ make -j$(get_cpu_count) || return 1
+ 

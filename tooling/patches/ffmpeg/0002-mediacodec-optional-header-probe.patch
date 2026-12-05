@@ -1,0 +1,28 @@
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -86,6 +86,7 @@
+     // Ref. MediaFormat KEY_OPERATING_RATE
+     int operating_rate;
+     int async_mode;
++    int header_probe;
+ 
+     AVMutex input_mutex;
+     AVCond input_cond;
+@@ -967,7 +968,7 @@
+         return 0;
+ 
+     // Send dummy frame and receive a packet doesn't work in async mode
+-    if (s->async_mode || !s->extract_extradata) {
++    if (!s->header_probe || s->async_mode || !s->extract_extradata) {
+         av_log(avctx, AV_LOG_WARNING,
+                "Mediacodec encoder doesn't support AV_CODEC_FLAG_GLOBAL_HEADER. "
+                "Use extract_extradata bsf when necessary.\n");
+@@ -1064,6 +1065,8 @@
+                     OFFSET(use_ndk_codec), AV_OPT_TYPE_BOOL, {.i64 = -1}, -1, 1, VE },                      \
+     { "ndk_async", "Try NDK MediaCodec in async mode",                                                      \
+                     OFFSET(async_mode), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VE },                           \
++    { "header_probe", "Generate global headers with a dummy frame before encoding",                        \
++                    OFFSET(header_probe), AV_OPT_TYPE_BOOL, {.i64 = 1}, 0, 1, VE },                         \
+     { "codec_name", "Select codec by name",                                                                 \
+                     OFFSET(name), AV_OPT_TYPE_STRING, {0}, 0, 0, VE },                                      \
+     { "bitrate_mode", "Bitrate control method",                                                             \

@@ -1,0 +1,46 @@
+name: video_converter
+description: "ClipSail — convert, compress, and extract audio on your device."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  ffmpeg_kit_next_flutter:
+    path: .build/vendor/ffmpeg-kit-next/flutter/flutter
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  crypto: ^3.0.7
+  video_player: ^2.11.0
+
+# Pinned upstream package plus the reviewed local-neutral-file MIME patch.
+# Keep provenance and upstream licensing with this maintained native source.
+dependency_overrides:
+  video_player_avfoundation:
+    path: tooling/vendor/video_player_avfoundation
+
+dev_dependencies:
+  # Direct test import verifies the intended tracked override and its language mode.
+  video_player_avfoundation: 2.12.1
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+  standard_message_codec: 0.0.1+5
+
+flutter:
+  config:
+    enable-swift-package-manager: false
+
+  uses-material-design: true
+  assets:
+    - assets/fixtures/
+    - assets/fixtures/format-expansion/
+    - assets/licenses/

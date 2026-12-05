@@ -1,0 +1,6 @@
+CLIPSAIL_COMMUNITY_BUILD = YES
+CLIPSAIL_DISPLAY_NAME = ClipSail Community
+CLIPSAIL_SHARE_DISPLAY_NAME = ClipSail Community
+CLIPSAIL_HOST_BUNDLE_IDENTIFIER = app.clipsail.community
+CLIPSAIL_APP_GROUP = group.app.clipsail.community
+#include? "CommunitySigning.xcconfig"

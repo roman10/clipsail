@@ -1,0 +1,110 @@
+diff --git a/android/ffmpeg-kit-next-android-lib/src/main/cpp/ffmpegkit.c b/android/ffmpeg-kit-next-android-lib/src/main/cpp/ffmpegkit.c
+index 01bc01f..d050856 100644
+--- a/android/ffmpeg-kit-next-android-lib/src/main/cpp/ffmpegkit.c
++++ b/android/ffmpeg-kit-next-android-lib/src/main/cpp/ffmpegkit.c
+@@ -139,6 +139,7 @@ static int64_t ffkit_max_alloc_size(void) {
+ #endif
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_int64_add_overflow(int64_t left, int64_t right,
+                                     int64_t *result) {
+     if ((right > 0 && left > INT64_MAX - right) ||
+@@ -150,6 +151,8 @@ static int ffkit_int64_add_overflow(int64_t left, int64_t right,
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ typedef struct FFKitMemoryResource {
+     int64_t id;
+     int type;
+@@ -1008,6 +1011,7 @@ static void ffkit_stream_add(FFKitStreamResource *resource) {
+     pthread_mutex_unlock(&ffkitStreamRegistryMutex);
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_memory_open(int64_t id, int flags, void **opaque) {
+     FFKitMemoryResource *resource = NULL;
+     FFKitMemoryHandle *handle = NULL;
+@@ -1262,6 +1266,8 @@ static int ffkit_stream_open(int64_t id, int flags, void **opaque) {
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ static int ffkit_stream_write_bytes(FFKitStreamResource *resource,
+                                     const uint8_t *buf, int size,
+                                     int timeoutMs) {
+@@ -1367,6 +1373,7 @@ static int ffkit_stream_read_bytes(FFKitStreamResource *resource, uint8_t *buf,
+     return bytesRead;
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_stream_read(void *opaque, unsigned char *buf, int size) {
+     FFKitStreamHandle *handle = opaque;
+     int eof = 0;
+@@ -1427,6 +1434,8 @@ static int ffkit_stream_close(void *opaque) {
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ /**
+  * Used by JNI methods to enable redirection.
+  */
+diff --git a/apple/src/FFmpegKitConfig.m b/apple/src/FFmpegKitConfig.m
+index 6275018..73ea2de 100644
+--- a/apple/src/FFmpegKitConfig.m
++++ b/apple/src/FFmpegKitConfig.m
+@@ -124,6 +124,7 @@ static int64_t ffkit_max_alloc_size(void) {
+ #endif
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_int64_add_overflow(int64_t left, int64_t right,
+                                     int64_t *result) {
+     if ((right > 0 && left > INT64_MAX - right) ||
+@@ -135,6 +136,8 @@ static int ffkit_int64_add_overflow(int64_t left, int64_t right,
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ typedef struct FFKitMemoryResource {
+     int64_t id;
+     int type;
+@@ -701,6 +704,7 @@ static void ffkit_stream_add(FFKitStreamResource *resource) {
+     pthread_mutex_unlock(&ffkitStreamRegistryMutex);
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_memory_open(int64_t id, int flags, void **opaque) {
+     FFKitMemoryResource *resource = NULL;
+     FFKitMemoryHandle *handle = NULL;
+@@ -955,6 +959,8 @@ static int ffkit_stream_open(int64_t id, int flags, void **opaque) {
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ static int ffkit_stream_write_bytes(FFKitStreamResource *resource,
+                                     const uint8_t *buf, int size,
+                                     int timeoutMs) {
+@@ -1060,6 +1066,7 @@ static int ffkit_stream_read_bytes(FFKitStreamResource *resource, uint8_t *buf,
+     return bytesRead;
+ }
+ 
++#ifdef USES_FFMPEG_KIT_PROTOCOLS
+ static int ffkit_stream_read(void *opaque, unsigned char *buf, int size) {
+     FFKitStreamHandle *handle = opaque;
+     int eof = 0;
+@@ -1120,6 +1127,8 @@ static int ffkit_stream_close(void *opaque) {
+     return 0;
+ }
+ 
++#endif /* USES_FFMPEG_KIT_PROTOCOLS */
++
+ /*
+  * FFmpegKitNext per-session log "duties".
+  *

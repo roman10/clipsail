@@ -1,0 +1,5 @@
+#EXTM3U
+#EXT-X-TARGETDURATION:3
+#EXTINF:3,
+https://example.invalid/phase0-generated-segment.ts
+#EXT-X-ENDLIST

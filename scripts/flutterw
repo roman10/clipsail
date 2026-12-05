@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+vc_root="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ ! -x "$vc_root/.toolchains/flutter/bin/flutter" ]]; then
+  echo 'Run ./scripts/bootstrap.sh first.' >&2
+  exit 1
+fi
+export PUB_CACHE="$vc_root/.build/pub-cache"
+export GRADLE_USER_HOME="$vc_root/.build/gradle"
+if [[ -z "${JAVA_HOME:-}" && -d /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ]]; then
+  export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+fi
+# Copied package_config/plugin metadata can bypass the tracked native override
+# even when pubspec.lock is correct. Never claim build/test coverage with it.
+vc_flutter_command=""
+vc_skip_global_value=0
+for vc_argument in "$@"; do
+  if [[ "$vc_skip_global_value" == 1 ]]; then
+    vc_skip_global_value=0
+    continue
+  fi
+  case "$vc_argument" in
+    -d|--device-id) vc_skip_global_value=1 ;;
+    -*) ;;
+    *) vc_flutter_command="$vc_argument"; break ;;
+  esac
+done
+case "$vc_flutter_command" in
+  build|test|analyze)
+    vc_override_check=1
+    for vc_argument in "$@"; do
+      if [[ "$vc_argument" == "--help" || "$vc_argument" == "-h" ]]; then
+        vc_override_check=0
+      fi
+    done
+    if [[ "$vc_override_check" == 1 ]]; then
+      python3 "$vc_root/scripts/check_player_override.py" --root "$vc_root" >/dev/null
+    fi
+    ;;
+esac
+cd "$vc_root"
+exec "$vc_root/.toolchains/flutter/bin/flutter" "$@"
