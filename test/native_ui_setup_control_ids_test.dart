@@ -149,6 +149,11 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          if (selected) {
+            // A reviewed file leads to the chooser; the pickers live in Replace.
+            await tester.tap(find.text('Replace'));
+            await tester.pumpAndSettle();
+          }
           for (final id in [
             NativeUiIds.sourceChoosePhotos,
             NativeUiIds.sourceChooseFile,

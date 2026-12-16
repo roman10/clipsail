@@ -21,9 +21,10 @@ class LicenseNoticesUiTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        fun reveal(text: String): UiObject2? {
+        fun reveal(text: String, resourceId: String? = null): UiObject2? {
             repeat(30) {
-                val node = device.findObject(By.descContains(text)) ?: device.findObject(By.textContains(text))
+                val node = if (resourceId != null) device.findObject(By.res(resourceId).clickable(true))
+                    else device.findObject(By.descContains(text)) ?: device.findObject(By.textContains(text))
                 if (node != null) return node
                 SystemClock.sleep(300)
                 device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5,
@@ -34,9 +35,9 @@ class LicenseNoticesUiTest {
         if (InstrumentationRegistry.getArguments().getString("clipsailProductUi") == "true") {
             val settings = device.wait(Until.findObject(By.descStartsWith("Settings")), 60000)
             assertNotNull("Product Settings tab missing", settings); settings!!.click()
-            val help = device.wait(Until.findObject(By.descStartsWith("Help and support")), 30000)
-            assertNotNull("Product Help route missing", help); help!!.click()
-            val licenses = reveal("Open-source licenses")
+            val openSource = reveal("Open source", "clipsail.settings.open-source")
+            assertNotNull("Open source action missing", openSource); openSource!!.click()
+            val licenses = reveal("Third-party licenses", "clipsail.open-source.licenses")
             assertNotNull("Product license action missing", licenses); licenses!!.click()
         } else {
             assertNotNull("Licenses action missing", device.wait(Until.findObject(By.desc("Licenses")), 60000))
@@ -49,8 +50,9 @@ class LicenseNoticesUiTest {
             }
             assertTrue("Licenses action never enabled", opened)
         }
-        // Wait for the asynchronous catalog before scrolling past its first row.
-        val native = device.wait(Until.findObject(By.descContains("FFmpegKitNext native libraries")), 30000)
+        // The catalog is lazy and its first screen need not include the native package.
+        assertTrue("License catalog did not load", device.wait(Until.hasObject(By.scrollable(true)), 30000))
+        val native = reveal("FFmpegKitNext native libraries")
         assertNotNull("Native FFmpegKit attribution missing", native)
         native!!.click()
         assertNotNull("Native notice body did not load", device.wait(Until.findObject(By.descContains("Taner Sener")), 30000))

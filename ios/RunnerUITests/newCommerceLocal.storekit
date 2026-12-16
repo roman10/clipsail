@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "29.99",
+      "displayPrice": "11.99",
       "familyShareable": false,
       "internalID": "8A000004",
       "localizations": [
@@ -32,7 +32,7 @@
       "name": "Local ClipSail Pro",
       "subscriptions": [
         {
-          "displayPrice": "2.99",
+          "displayPrice": "0.99",
           "familyShareable": false,
           "internalID": "8A000002",
           "localizations": [
@@ -52,7 +52,7 @@
           "subscriptionGroupID": "8A000001"
         },
         {
-          "displayPrice": "14.99",
+          "displayPrice": "5.99",
           "familyShareable": false,
           "internalID": "8A000003",
           "localizations": [

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/features/configure/audio_conversion_plan.dart';
 import 'package:video_converter/features/results/result_controller.dart';
@@ -11,9 +12,12 @@ import 'package:video_converter/app/converter_app.dart';
 import 'package:video_converter/app/converter_session.dart';
 import 'package:video_converter/features/library/library_model.dart';
 import 'package:video_converter/features/library/library_page.dart';
+import 'package:video_converter/features/library/library_states.dart';
 import 'package:video_converter/features/recent/recent_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/job_record.dart';
+import 'package:video_converter/l10n/app_language.dart';
+import 'package:video_converter/l10n/app_strings.dart';
 import 'package:video_converter/media/media_engine.dart';
 
 import '../support/session_fixture.dart';
@@ -61,6 +65,13 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openRemoved(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Removed entries (1)'));
     await tester.pumpAndSettle();
   }
 
@@ -136,14 +147,13 @@ void main() {
       ownedByApp = true;
       await tester.pumpWidget(ConverterApp(loadSession: () async => f.session));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Removed entries (1)'));
-      await tester.pumpAndSettle();
+      await openRemoved(tester);
       await reveal(tester, openRow(job.id));
       await tester.tap(openRow(job.id));
       await tester.pump();
       for (
         var i = 0;
-        i < 500 && find.text('Your audio is ready.').evaluate().isEmpty;
+        i < 500 && find.byKey(const Key('result-open')).evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -152,7 +162,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(find.byType(ResultPage), findsOneWidget);
-      expect(find.text('Your audio is ready.'), findsOneWidget);
+      expect(find.byKey(const Key('result-open')), findsOneWidget);
       expect(f.session.jobs.records, isEmpty);
       expect(f.engine.audioCount, 1);
       await tester.pumpWidget(const SizedBox());
@@ -201,7 +211,7 @@ void main() {
       ),
     );
     expect(find.text('No conversions yet'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(LibraryLoadingView), findsOneWidget);
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -210,19 +220,21 @@ void main() {
       ),
     );
     expect(find.text('No conversions yet'), findsNothing);
-    expect(find.text('Reload saved jobs'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    // Loading and failure never show first-run onboarding.
     await tester.pumpWidget(library());
     expect(find.text('No conversions yet'), findsNothing);
-    expect(find.text('Add your first video'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Add your first video'), findsNothing);
+    expect(find.byType(LibraryLoadingView), findsOneWidget);
     await tester.pumpWidget(library(failed: true));
     expect(find.text('No conversions yet'), findsNothing);
-    expect(find.text('Add your first video'), findsOneWidget);
-    expect(find.text('Reload saved jobs'), findsOneWidget);
+    expect(find.text('Add your first video'), findsNothing);
+    expect(find.text('Couldn’t open your Library'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
     await tester.runAsync(() => f.session.setHistoryRemoved(job.id, true));
     await tester.pumpWidget(page());
     expect(find.text('No conversions yet'), findsOneWidget);
-    expect(find.text('Removed entries (1)'), findsOneWidget);
+    expect(find.byTooltip('More options'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -231,29 +243,47 @@ void main() {
     (tester) async {
       await tester.pumpWidget(page());
       expect(find.text('Audio conversion · MP3'), findsOneWidget);
-      expect(find.text('4 bytes · audio'), findsOneWidget);
+      expect(find.text('MP3'), findsOneWidget);
+      expect(find.text('4 bytes'), findsOneWidget);
+      final semantics = tester.ensureSemantics();
       expect(
-        find.textContaining('${job.createdAt.toLocal().year}-'),
+        find.bySemanticsLabel(RegExp('${job.createdAt.toLocal().year}-')),
         findsOneWidget,
       );
+      semantics.dispose();
       await reveal(tester, openRow(job.id));
       await tester.tap(openRow(job.id));
       expect(opened, [job.id]);
+      final before = f.session.jobs.records.single.toJson()
+        ..remove('updatedAt')
+        ..remove('revision');
+      // Removal only hides the entry: no confirmation, Undo instead.
       await menu(tester, 'Remove from Library');
-      expect(find.text('Remove entry from Library?'), findsOneWidget);
-      await tester.tap(find.text('Keep entry'));
-      await tester.pumpAndSettle();
-      expect(f.session.jobs.records, hasLength(1));
-      await menu(tester, 'Remove from Library');
-      await tapIo(tester, find.text('Remove entry'));
+      expect(find.text('Remove entry from Library?'), findsNothing);
       expect(f.session.jobs.records, isEmpty);
+      expect(find.text('Removed from Library'), findsOneWidget);
       expect(await tester.runAsync(output.exists), isTrue);
-      await reveal(tester, find.text('Removed entries (1)'));
-      await tester.tap(find.text('Removed entries (1)'));
-      await tester.pumpAndSettle();
+      await tapIo(tester, find.text('Undo'));
+      expect(f.session.jobs.records.single.id, job.id);
+      // Undo restores the same entry (only its save stamps move): visible, openable, files untouched.
+      final after = f.session.jobs.records.single.toJson()
+        ..remove('updatedAt')
+        ..remove('revision');
+      expect(after, before);
+      expect(await tester.runAsync(output.exists), isTrue);
+      // Undo restores silently: no second snackbar.
+      expect(find.text('Restored to Library'), findsNothing);
+      await reveal(tester, openRow(job.id));
+      await tester.tap(openRow(job.id));
+      expect(opened, [job.id, job.id]);
+      await menu(tester, 'Remove from Library');
+      expect(f.session.jobs.records, isEmpty);
+      await openRemoved(tester);
+      expect(find.text('Back to Library'), findsOneWidget);
       expect(find.text('Audio conversion · MP3'), findsOneWidget);
       await menu(tester, 'Restore to Library');
       expect(f.session.jobs.records.single.id, job.id);
+      expect(find.text('Restored to Library'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -270,8 +300,13 @@ void main() {
       expect(await tester.runAsync(output.exists), isTrue);
       await menu(tester, 'Delete app-owned result');
       await tapIo(tester, find.text('Delete app result'));
-      expect(find.text('App result deleted'), findsOneWidget);
-      expect(find.text('Last output: 4 bytes'), findsOneWidget);
+      expect(find.text('Deleted'), findsOneWidget);
+      final semantics = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(RegExp('Last output: 4 bytes')),
+        findsOneWidget,
+      );
+      semantics.dispose();
       // A deleted result no longer counts toward what the app holds.
       expect(find.textContaining('in ClipSail'), findsNothing);
       expect(tester.widget<InkWell>(openRow(job.id)).onTap, isNull);
@@ -323,12 +358,18 @@ void main() {
         await f.session.jobs.initialize();
       });
       await tester.pumpWidget(page());
+      final semantics = tester.ensureSemantics();
       expect(
-        find.textContaining('output is missing or changed'),
+        find.bySemanticsLabel(RegExp('output is missing or changed')),
         findsOneWidget,
       );
-      expect(find.text('4 bytes · audio'), findsNothing);
-      expect(find.textContaining('tap to review'), findsOneWidget);
+      semantics.dispose();
+      expect(find.text('4 bytes'), findsNothing);
+      expect(find.text('Can’t verify output'), findsOneWidget);
+      // The redesign shows 'Review' twice: the row's own action button and
+      // the attention banner's button above the list.
+      expect(find.widgetWithText(FilledButton, 'Review'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Review'), findsOneWidget);
       await reveal(tester, openRow(job.id));
       await tester.tap(openRow(job.id));
       expect(opened, [job.id]);
@@ -401,6 +442,60 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  test('every JobStore warning is translated in every catalog', () {
+    final source = File('lib/jobs/job_store.dart').readAsStringSync();
+    final warnings = RegExp(r"warnings\.add\(\s*'([^']+)'")
+        .allMatches(source)
+        .map((m) => m[1]!)
+        .toList();
+    expect(warnings, hasLength(greaterThanOrEqualTo(5)));
+    for (final language in AppLanguage.values) {
+      if (language == AppLanguage.english) continue;
+      final catalog = jsonDecode(
+        File('assets/l10n/${language.locale.toLanguageTag()}.json')
+            .readAsStringSync(),
+      ) as Map;
+      for (final warning in warnings) {
+        expect(catalog[warning], isA<String>(), reason: '$language: $warning');
+        expect(catalog[warning], isNot(warning), reason: '$language');
+      }
+    }
+  });
+
+  testWidgets('store warnings render translated', (tester) async {
+    await tester.runAsync(
+      () => AppStrings.delegate.load(AppLanguage.german.locale),
+    );
+    const warning =
+        'A deleted result has no readable deletion authorization. Its remaining files were retained.';
+    f.session.jobs.store.warnings.add(warning);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: AppLanguage.german.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: const [
+          AppStrings.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        home: LibraryPage(
+          session: f.session,
+          onReload: () {},
+          onOpen: opened.add,
+          onSelectTask: (_) {},
+          onAddMedia: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(warning), findsNothing);
+    expect(
+      find.textContaining('keine lesbare Löschberechtigung'),
+      findsOneWidget,
+    );
+  });
 }
 
 void _nothing() {}

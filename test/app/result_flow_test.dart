@@ -181,7 +181,7 @@ void main() {
       await tester.pump();
       for (
         var i = 0;
-        i < 100 && find.text('Your video is ready.').evaluate().isEmpty;
+        i < 100 && find.byKey(const Key('result-open')).evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -189,7 +189,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 20));
       }
-      expect(find.text('Your video is ready.'), findsOneWidget);
+      expect(find.byKey(const Key('result-open')), findsOneWidget);
       expect(fixture.platform.openCount, 0);
       expect(fixture.engine.videoCount, 1);
       expect(tester.takeException(), isNull);
@@ -213,10 +213,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(
       MaterialApp(home: ResultView(controller: controller)),
     );
-    expect(find.text('Your video is ready.'), findsOneWidget);
+    expect(find.byKey(const Key('result-open')), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('result-after')),
@@ -231,17 +232,19 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Same size as your original'), findsOneWidget);
+    expect(find.text('Same size'), findsOneWidget);
+    expect(find.text('Verified'), findsOneWidget);
     expect(
-      find.text('Checked on this phone. Kept in your Library.'),
+      find.bySemanticsLabel(RegExp('Same size as your original')),
       findsOneWidget,
     );
     expect(find.text('Converted file'), findsNothing);
-    expect(find.widgetWithText(OutlinedButton, 'Details'), findsOneWidget);
-    expect(find.text('Location: in ClipSail'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Open video'), 200);
-    await tester.ensureVisible(find.text('Open video'));
-    await tester.tap(find.text('Open video'));
+    expect(find.widgetWithText(ListTile, 'Media details'), findsOneWidget);
+    expect(find.text('How saving works'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open video'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const Key('result-open')), 200);
+    await tester.ensureVisible(find.byKey(const Key('result-open')));
+    await tester.tap(find.byKey(const Key('result-open')));
     for (var i = 0; i < 500 && fixture.platform.openCount == 0; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 2)),
@@ -249,6 +252,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 10));
     }
     expect(fixture.platform.openCount, 1);
+    await tester.ensureVisible(find.text('How saving works'));
+    await tester.tap(find.text('How saving works'));
+    await tester.pumpAndSettle();
+    expect(find.text('Location: in ClipSail'), findsOneWidget);
+    expect(
+      find.textContaining('Your original is unchanged. A result kept here'),
+      findsOneWidget,
+    );
+    semantics.dispose();
     await tester.pumpWidget(const SizedBox());
     for (var i = 0; i < 500 && fixture.session.isBusy; i++) {
       await tester.runAsync(
@@ -270,7 +282,7 @@ void main() {
         MaterialApp(home: ResultView(controller: controller)),
       );
       expect(find.text('Result unavailable'), findsOneWidget);
-      expect(find.text('Open video'), findsNothing);
+      expect(find.byKey(const Key('result-open')), findsNothing);
       expect(find.text('Check again'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },

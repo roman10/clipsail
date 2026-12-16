@@ -8,6 +8,7 @@ import '../../queue/queue_record.dart';
 import '../../shared/media_edit_labels.dart';
 import '../../shared/media_labels.dart';
 import '../../shared/widgets/page_content.dart';
+import '../../l10n/app_strings.dart';
 
 /// Reselecting only repairs the waiting queue. Continue remains a separate
 /// deliberate action, and the failed historical job keeps its original request.
@@ -126,88 +127,123 @@ class _QueueReselectPageState extends State<QueueReselectPage> {
       return PopScope(
         canPop: !_picking && !_saving,
         child: Scaffold(
-          appBar: AppBar(title: const Text('Reselect original')),
+          appBar: AppBar(title: Text(context.tr('Reselect original'))),
           body: SafeArea(
             child: PageContent(
               children: [
                 Text(
-                  'Choose the same original.',
+                  context.tr('Choose the same original.'),
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Make a fresh private copy of the original used for this job. Changed media needs a new conversion.',
+                Text(
+                  context.tr(
+                    'Make a fresh private copy of the original used for this job. Changed media needs a new conversion.',
+                  ),
                 ),
                 if (job != null) ...[
                   const SizedBox(height: 16),
                   Text(
-                    session.jobDisplayName(job) ?? 'Queued file',
+                    session.jobDisplayName(job) ?? context.tr('Queued file'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  Text('Original size: ${mediaSize(job.sourceBytes)}'),
+                  Text(
+                    context.tr('Original size: {0}', [
+                      mediaSize(job.sourceBytes, context.numbers),
+                    ]),
+                  ),
                   if (job.snapshots?.preset != null)
-                    Text('Saved preset: ${job.snapshots!.preset!.name}'),
-                  for (final edit in mediaEditLabels(job.request.edits))
+                    Text(
+                      context.tr('Saved preset: {0}', [
+                        job.snapshots!.preset!.name,
+                      ]),
+                    ),
+                  for (final edit in mediaEditLabels(
+                    job.request.edits,
+                    AppStrings.of(context),
+                  ))
                     Text(edit),
                 ],
                 if (!_eligible)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      'This queue member no longer needs an original. Return to the queue for its current state.',
+                      context.tr(
+                        'This queue member no longer needs an original. Return to the queue for its current state.',
+                      ),
                     ),
                   ),
                 const SizedBox(height: 20),
                 OutlinedButton.icon(
                   onPressed: disabled ? null : () => _pick(InputKind.files),
                   icon: const Icon(Icons.folder_open),
-                  label: const Text('Choose original from Files'),
+                  label: Text(context.tr('Choose original from Files')),
                 ),
                 OutlinedButton.icon(
                   onPressed: disabled ? null : () => _pick(InputKind.photos),
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Choose original from Photos'),
+                  label: Text(context.tr('Choose original from Photos')),
                 ),
                 if (_picking || _saving) ...[
-                  const LinearProgressIndicator(
-                    semanticsLabel: 'Verifying the replacement original',
+                  LinearProgressIndicator(
+                    semanticsLabel: context.tr(
+                      'Verifying the replacement original',
+                    ),
                   ),
                   if (session.isAcquiring)
                     TextButton(
                       onPressed: session.cancelAcquisition,
-                      child: const Text('Cancel selection'),
+                      child: Text(context.tr('Cancel selection')),
                     ),
                 ],
                 if (_reviewed != null) ...[
                   const SizedBox(height: 20),
                   Text(
-                    _reviewed!.input.displayName ?? 'Selected media',
+                    _reviewed!.input.displayName ??
+                        context.tr('Selected media'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  Text(mediaSummary(_reviewed!.media, _reviewed!.input.bytes)),
+                  Text(
+                    mediaSummary(
+                      _reviewed!.media,
+                      _reviewed!.input.bytes,
+                      context.numbers,
+                    ),
+                  ),
                   Semantics(
                     liveRegion: true,
                     child: Text(
                       !current
-                          ? 'The current selection changed. Choose the original again.'
+                          ? context.tr(
+                              'The current selection changed. Choose the original again.',
+                            )
                           : _matches
-                          ? 'This copy matches the original media for this job.'
-                          : 'This is a different file. Choose the same original, or start a new conversion for changed media.',
+                          ? context.tr(
+                              'This copy matches the original media for this job.',
+                            )
+                          : context.tr(
+                              'This is a different file. Choose the same original, or start a new conversion for changed media.',
+                            ),
                     ),
                   ),
                 ],
                 if (_error != null)
-                  Semantics(liveRegion: true, child: Text(_error!)),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(context.trComposed(_error!)),
+                  ),
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: disabled || !current || !_matches
                       ? null
                       : _replace,
-                  child: const Text('Use this original'),
+                  child: Text(context.tr('Use this original')),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'This keeps the reviewed conversion settings and adds a waiting replacement. Nothing starts until you continue the queue. Earlier jobs and completed results are kept.',
+                Text(
+                  context.tr(
+                    'This keeps the reviewed conversion settings and adds a waiting replacement. Nothing starts until you continue the queue. Earlier jobs and completed results are kept.',
+                  ),
                 ),
               ],
             ),

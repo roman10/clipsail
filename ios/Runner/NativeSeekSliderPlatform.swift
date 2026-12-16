@@ -69,6 +69,7 @@ private final class NativeSeekSliderFactory: NSObject, FlutterPlatformViewFactor
 /// adjustments. Setting an AX value alone never changes playback position.
 private final class NativeSeekSlider: UISlider {
   var durationUs: Int64 = 0
+  var onRelease: (() -> Void)?
 
   override var accessibilityValue: String? {
     get {
@@ -76,6 +77,50 @@ private final class NativeSeekSlider: UISlider {
              Double(value) * Double(durationUs) / 1_000_000)
     }
     set { super.accessibilityValue = newValue }
+  }
+
+  /// Distance from the thumb's center to the finger when the drag began.
+  private var grab: CGFloat = 0
+
+  private func thumbCenter(_ value: Float) -> CGFloat {
+    thumbRect(forBounds: bounds, trackRect: trackRect(forBounds: bounds), value: value).midX
+  }
+
+  override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+    grab = touch.location(in: self).x - thumbCenter(value)
+    return super.beginTracking(touch, with: event)
+  }
+
+  // Recent iOS versions add an elastic pan to the slider. It moves the thumb less
+  // than the finger, so a long drag stopped short. A seek control needs the thumb
+  // under the finger: leave that pan out and place the thumb from the touch itself.
+  override func addGestureRecognizer(_ recognizer: UIGestureRecognizer) {
+    if recognizer is UIPanGestureRecognizer { return }
+    super.addGestureRecognizer(recognizer)
+  }
+
+  override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+    let start = thumbCenter(minimumValue), end = thumbCenter(maximumValue)
+    guard start != end else { return true }
+    let fraction = Float((touch.location(in: self).x - grab - start) / (end - start))
+    let next = min(maximumValue, max(minimumValue, fraction))
+    if next != value {
+      setValue(next, animated: false)
+      sendActions(for: .valueChanged)
+    }
+    return true
+  }
+
+  override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+    let last = value
+    super.endTracking(touch, with: event)
+    if value != last { setValue(last, animated: false) }
+    onRelease?()
+  }
+
+  override func cancelTracking(with event: UIEvent?) {
+    super.cancelTracking(with: event)
+    onRelease?()
   }
 }
 
@@ -85,6 +130,8 @@ private final class NativeSeekSliderView: NSObject, FlutterPlatformView {
   private var state: NativeSeekSliderState?
   private var armed = false
   private var disposed = false
+  private var releasedUs: Int64?
+  private var release = 0
 
   init(frame: CGRect, viewId: Int64, arguments: Any?, messenger: FlutterBinaryMessenger) {
     slider = NativeSeekSlider(frame: frame)
@@ -95,6 +142,8 @@ private final class NativeSeekSliderView: NSObject, FlutterPlatformView {
     slider.isEnabled = false
     slider.accessibilityLabel = "Preview position"
     slider.addTarget(self, action: #selector(changed), for: .valueChanged)
+    // After UIKit has finished this touch, so the control no longer tracks.
+    slider.onRelease = { [weak self] in DispatchQueue.main.async { self?.released() } }
     if let initial = NativeSeekSliderState(arguments) { apply(initial) }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self, !self.disposed else {
@@ -125,26 +174,68 @@ private final class NativeSeekSliderView: NSObject, FlutterPlatformView {
     slider.isEnabled = next.enabled
     slider.accessibilityIdentifier = next.semanticId
     slider.durationUs = next.durationUs
+    // The finger owns the thumb during a drag, and the release owns it until the
+    // Dart side has taken that position. Playback progress must not move it.
+    guard !slider.isTracking, releasedUs == nil else { return }
     slider.setValue(Float(Double(next.positionUs) / Double(next.durationUs)), animated: false)
   }
 
-  @objc private func changed() {
-    guard Thread.isMainThread, !disposed, armed, let current = state,
-      current.enabled, slider.isEnabled,
-      UIApplication.shared.applicationState == .active,
-      slider.window?.windowScene?.activationState == .foregroundActive,
-      slider.value.isFinite
-    else { return }
+  private var usable: Bool {
+    Thread.isMainThread && !disposed && armed && state?.enabled == true && slider.isEnabled
+      && UIApplication.shared.applicationState == .active
+      && slider.window?.windowScene?.activationState == .foregroundActive
+      && slider.value.isFinite
+  }
+
+  private func position(_ current: NativeSeekSliderState) -> Int64 {
     let normalized = min(1.0, max(0.0, Double(slider.value)))
-    let position = min(current.durationUs, max(0, Int64((normalized * Double(current.durationUs)).rounded())))
+    return min(current.durationUs, max(0, Int64((normalized * Double(current.durationUs)).rounded())))
+  }
+
+  @objc private func changed() {
+    guard usable, let current = state else { return }
+    releasedUs = nil
     channel.invokeMethod("onChanged", arguments: [
-      "semanticId": current.semanticId, "positionUs": position, "revision": current.revision,
+      "semanticId": current.semanticId, "positionUs": position(current), "revision": current.revision,
     ])
+  }
+
+  /// Dart ignores an event whose revision it has already replaced. During a drag
+  /// the next event covers that; the last one has no successor, so it is offered
+  /// again with the newer revision until taken, within a small bound.
+  private func released() {
+    guard usable, let current = state else { restore(); return }
+    let target = position(current)
+    releasedUs = target
+    release += 1
+    offer(target, release: release, range: current.durationUs, attempts: 8)
+  }
+
+  private func offer(_ target: Int64, release id: Int, range: Int64, attempts: Int) {
+    guard id == release, releasedUs == target, !slider.isTracking else { return }
+    guard attempts > 0, usable, let current = state, current.durationUs == range else { restore(); return }
+    channel.invokeMethod("onChanged", arguments: [
+      "semanticId": current.semanticId, "positionUs": target, "revision": current.revision,
+    ]) { [weak self] reply in
+      guard let self = self, id == self.release, self.releasedUs == target else { return }
+      if (reply as? NSNumber)?.boolValue == true {
+        // The next update carries the position Dart now owns.
+        self.releasedUs = nil
+      } else {
+        self.offer(target, release: id, range: range, attempts: attempts - 1)
+      }
+    }
+  }
+
+  /// Nothing took the release: show the last position Dart reported.
+  private func restore() {
+    releasedUs = nil
+    if let current = state { apply(current) }
   }
 
   deinit {
     disposed = true
     channel.setMethodCallHandler(nil)
-    slider.removeTarget(self, action: #selector(changed), for: .valueChanged)
+    slider.removeTarget(self, action: nil, for: .allEvents)
   }
 }

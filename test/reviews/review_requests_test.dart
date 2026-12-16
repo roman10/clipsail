@@ -6,8 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/reviews/review_requests.dart';
-import 'package:video_converter/features/help/help_page.dart';
-import 'package:video_converter/diagnostics/diagnostic_report.dart';
+import 'package:video_converter/features/settings/settings_page.dart';
 
 import '../support/session_fixture.dart';
 
@@ -318,12 +317,8 @@ void main() {
       var supported = false;
       await tester.pumpWidget(
         MaterialApp(
-          home: HelpPage(
-            onSupportReport: () {
-              supported = true;
-            },
-            loadEnvironment: () async =>
-                const DiagnosticEnvironment('test', '1', '1', '1'),
+          home: Scaffold(
+            body: SettingsPage(onSupportReport: () => supported = true),
           ),
         ),
       );

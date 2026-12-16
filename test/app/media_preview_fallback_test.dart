@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:video_converter/features/configure/media_preview.dart';
+import 'package:video_converter/features/configure/trim_timeline.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/media/media_edits.dart';
 import 'package:video_converter/media/media_filmstrip.dart';
@@ -146,7 +147,7 @@ void main() {
         find.textContaining('Preview is unavailable for this file'),
         findsOneWidget,
       );
-      expect(find.byType(PreviewFilmstrip), findsOneWidget);
+      expect(find.byType(TrimStrip), findsOneWidget);
       expect(find.byKey(const ValueKey('preview-frame-0')), findsOneWidget);
       expect(frames.calls, 1);
       expect(frames.maximumActive, 1);
@@ -192,7 +193,8 @@ void main() {
       await drain(tester);
       expect(player.creates, 1);
       expect(frames.calls, 1);
-      expect(find.byType(PreviewFilmstrip), findsOneWidget);
+      expect(find.byType(TrimStrip), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview-frame-0')), findsOneWidget);
       expect(fixture.session.isBusy, isFalse);
       await tester.runAsync(() => tester.pumpWidget(const SizedBox()));
       expect(player.failed, isEmpty);
@@ -207,7 +209,9 @@ void main() {
         await drain(tester, expectFrames: false);
         expect(frames.calls, 0);
       });
-      expect(find.textContaining('Frame strip unavailable'), findsOneWidget);
+      // Without frames the same strip shows a plain track.
+      expect(find.byType(TrimStrip), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview-frame-0')), findsNothing);
       await tester.runAsync(() => tester.pumpWidget(const SizedBox()));
     },
   );
@@ -236,7 +240,8 @@ void main() {
       await drain(tester);
       expect(frames.calls, 1);
       expect(frames.maximumActive, 1);
-      expect(find.byType(PreviewFilmstrip), findsOneWidget);
+      expect(find.byType(TrimStrip), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview-frame-0')), findsOneWidget);
       await tester.runAsync(() => tester.pumpWidget(const SizedBox()));
       expect(tester.takeException(), isNull);
     },

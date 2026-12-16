@@ -288,7 +288,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.session.isBusy, isFalse);
       expect(find.byType(SourcePage), findsOneWidget);
-      expect(find.text('2 selected files'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('2 files · '), 200);
+      expect(find.textContaining('2 files · '), findsOneWidget);
       noJobs();
       await tester.scrollUntilVisible(
         find.text('Convert to MP4').hitTestable(),

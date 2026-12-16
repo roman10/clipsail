@@ -4,9 +4,11 @@ import '../app/feature_policy.dart';
 import '../jobs/job_record.dart';
 import '../jobs/compression_preset.dart';
 import '../shared/media_edit_labels.dart';
+import '../shared/native_ui_ids.dart';
 import '../shared/widgets/page_content.dart';
 import 'preset_store.dart';
 import 'saved_preset.dart';
+import '../l10n/app_strings.dart';
 
 /// Management is deliberately separate from conversion admission. [onUse] must
 /// resolve against the current input and present its plan before starting work.
@@ -105,21 +107,21 @@ class _PresetsPageState extends State<PresetsPage> {
             initialValue: initial,
             autofocus: true,
             maxLength: 100,
-            decoration: const InputDecoration(labelText: 'Preset name'),
+            decoration: InputDecoration(labelText: context.tr('Preset name')),
             onChanged: (value) => name = value,
             validator: (value) =>
                 value == null ||
                     value.trim().isEmpty ||
                     value.trim().length > 100 ||
                     value.runes.any((c) => c < 32 || c == 127)
-                ? 'Enter a name without control characters.'
+                ? context.tr('Enter a name without control characters.')
                 : null,
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel')),
           ),
           FilledButton(
             onPressed: () {
@@ -127,7 +129,7 @@ class _PresetsPageState extends State<PresetsPage> {
                 Navigator.pop(context, name.trim());
               }
             },
-            child: const Text('Save'),
+            child: Text(context.tr('Save')),
           ),
         ],
       ),
@@ -135,7 +137,10 @@ class _PresetsPageState extends State<PresetsPage> {
   }
 
   Future<void> _save() async {
-    final name = await _name('Save as preset', 'My preset');
+    final name = await _name(
+      context.tr('Save as preset'),
+      context.tr('My preset'),
+    );
     if (name != null) {
       await _perform(() async {
         await widget.store.create(
@@ -154,8 +159,10 @@ class _PresetsPageState extends State<PresetsPage> {
     }
     if (action == 'rename' || action == 'duplicate') {
       final name = await _name(
-        action == 'rename' ? 'Rename preset' : 'Duplicate preset',
-        action == 'rename' ? preset.name : '${preset.name} copy',
+        context.tr(action == 'rename' ? 'Rename preset' : 'Duplicate preset'),
+        action == 'rename'
+            ? preset.name
+            : context.tr('{0} copy', [preset.name]),
       );
       if (name != null) {
         await _perform(() async {
@@ -168,8 +175,11 @@ class _PresetsPageState extends State<PresetsPage> {
       }
     } else if (action == 'update') {
       final confirmed = await _confirm(
-        'Replace these saved settings?',
-        'Use the currently reviewed settings for ${preset.name}. Admitted conversions keep their original settings.',
+        context.tr('Replace these saved settings?'),
+        context.tr(
+          'Use the currently reviewed settings for {0}. Admitted conversions keep their original settings.',
+          [preset.name],
+        ),
       );
       if (confirmed) {
         await _perform(() async {
@@ -182,8 +192,8 @@ class _PresetsPageState extends State<PresetsPage> {
       }
     } else if (action == 'delete') {
       if (await _confirm(
-        'Delete ${preset.name}?',
-        'Existing conversions and files are kept.',
+        context.tr('Delete {0}?', [preset.name]),
+        context.tr('Existing conversions and files are kept.'),
       )) {
         await _perform(() => widget.store.delete(preset));
       }
@@ -200,11 +210,11 @@ class _PresetsPageState extends State<PresetsPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(context.tr('Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm'),
+              child: Text(context.tr('Confirm')),
             ),
           ],
         ),
@@ -213,26 +223,33 @@ class _PresetsPageState extends State<PresetsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Presets')),
+    appBar: AppBar(
+      title: Text(context.tr('Presets')).nativeUiId(NativeUiIds.presetsRoute),
+    ),
     body: SafeArea(
       child: PageContent(
         children: [
           if (_busy)
-            const LinearProgressIndicator(
-              semanticsLabel: 'Loading saved presets',
+            LinearProgressIndicator(
+              semanticsLabel: context.tr('Loading saved presets'),
             ),
           if (!_allowed)
-            const Text(
-              'Custom presets are not available in this build. Built-in actions remain available.',
+            Text(
+              context.tr(
+                'Custom presets are not available in this build. Built-in actions remain available.',
+              ),
             ),
           if (_allowed && widget.reviewedRequest != null)
             FilledButton.icon(
               onPressed: _busy ? null : _save,
               icon: const Icon(Icons.bookmark_add_outlined),
-              label: const Text('Save as preset'),
-            ),
+              label: Text(context.tr('Save as preset')),
+            ).nativeUiId(NativeUiIds.presetsSaveCurrent),
           if (_error != null) ...[
-            Semantics(liveRegion: true, child: Text(_error!)),
+            Semantics(
+              liveRegion: true,
+              child: Text(context.trComposed(_error!)),
+            ),
             TextButton(
               onPressed: _busy
                   ? null
@@ -240,7 +257,7 @@ class _PresetsPageState extends State<PresetsPage> {
                       setState(() => _busy = true);
                       _load();
                     },
-              child: const Text('Try again'),
+              child: Text(context.tr('Try again')),
             ),
           ],
           for (final preset in [...SavedPreset.builtIns, ..._presets].where(
@@ -250,11 +267,16 @@ class _PresetsPageState extends State<PresetsPage> {
           ))
             Card(
               child: ListTile(
-                title: Text(preset.name),
+                title: Text(preset.displayName(AppStrings.of(context))),
                 subtitle: Text(
                   [
-                    preset.builtIn ? 'Built-in' : 'Version ${preset.version}',
-                    ...mediaEditLabels(preset.request.edits),
+                    preset.builtIn
+                        ? context.tr('Built-in')
+                        : context.tr('Version {0}', [preset.version]),
+                    ...mediaEditLabels(
+                      preset.request.edits,
+                      AppStrings.of(context),
+                    ),
                   ].join(' · '),
                 ),
                 onTap:
@@ -266,27 +288,31 @@ class _PresetsPageState extends State<PresetsPage> {
                 trailing: !_allowed
                     ? null
                     : PopupMenuButton<String>(
-                        tooltip: 'Manage ${preset.name}',
+                        tooltip: context.tr('Manage {0}', [
+                          preset.displayName(AppStrings.of(context)),
+                        ]),
                         enabled: !_busy,
                         onSelected: (action) => _menu(preset, action),
                         itemBuilder: (_) => [
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'duplicate',
-                            child: Text('Duplicate'),
+                            child: Text(context.tr('Duplicate')),
                           ),
                           if (!preset.builtIn) ...[
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'rename',
-                              child: Text('Rename'),
+                              child: Text(context.tr('Rename')),
                             ),
                             if (widget.reviewedRequest != null)
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 value: 'update',
-                                child: Text('Update with reviewed settings'),
+                                child: Text(
+                                  context.tr('Update with reviewed settings'),
+                                ),
                               ),
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'delete',
-                              child: Text('Delete'),
+                              child: Text(context.tr('Delete')),
                             ),
                           ],
                         ],

@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/feature_policy.dart';
 import 'package:video_converter/features/configure/audio_configure_page.dart';
 import 'package:video_converter/features/configure/audio_conversion_plan.dart';
-import 'package:video_converter/features/configure/choice_list.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
 import 'package:video_converter/features/import/source_page.dart';
@@ -37,6 +36,7 @@ void main() {
     await tester.pumpWidget(chooser());
     await tester.pumpAndSettle();
     final entry = find.byKey(const ValueKey('review-saved-preset'));
+    await tester.scrollUntilVisible(entry, 180);
     await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
     expect(entry.hitTestable(), findsOneWidget);
@@ -254,20 +254,21 @@ void main() {
       await tester.pumpWidget(chooser());
       await tester.pumpAndSettle();
       final entry = find.byKey(const ValueKey('review-saved-preset'));
-      final list = find.ancestor(
-        of: entry,
-        matching: find.byType(ChoiceList<String>),
-      );
-      final callback = tester.widget<ChoiceList<String>>(list).onChanged!;
+      await tester.scrollUntilVisible(entry, 180);
+      final callback = tester
+          .widget<InkWell>(
+            find.descendant(of: entry, matching: find.byType(InkWell)),
+          )
+          .onTap!;
       final release = Completer<void>();
       final owner = fixture.session.withAppTools(() => release.future);
-      callback('review-saved-preset');
+      callback();
       await tester.pump();
       expect(find.byType(PresetsPage), findsNothing);
       release.complete();
       await owner;
       await tester.runAsync(() => fixture.session.acquire(InputKind.files));
-      callback('review-saved-preset');
+      callback();
       await tester.pump();
       expect(find.byType(PresetsPage), findsNothing);
       expect(fixture.session.jobs.records, isEmpty);

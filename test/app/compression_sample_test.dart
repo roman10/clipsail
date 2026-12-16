@@ -11,6 +11,7 @@ import 'package:video_converter/features/configure/compression_sample_page.dart'
 import 'package:video_converter/media/media_engine.dart';
 import 'package:video_converter/app/feature_policy.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
+import 'package:video_converter/shared/media_labels.dart';
 
 import '../support/compression_sample_fixture.dart';
 import '../support/media_setup_fixture.dart';
@@ -138,10 +139,10 @@ void main() {
       ),
     );
     await pumpMediaSetup(tester, fixture.session, setup(compression: false));
-    expect(find.text('Preview compression'), findsNothing);
+    expect(find.text('Compare a sample'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await pumpMediaSetup(tester, fixture.session, setup(compression: true));
-    expect(find.text('Preview compression'), findsOneWidget);
+    expect(find.text('Compare a sample'), findsOneWidget);
     expect(fixture.engine.sampleCount, 0);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
@@ -149,7 +150,7 @@ void main() {
       fixture = await SampleFixture.create(features: const FeaturePolicy());
     });
     await pumpMediaSetup(tester, fixture.session, setup(compression: true));
-    expect(find.text('Preview compression'), findsNothing);
+    expect(find.text('Compare a sample'), findsNothing);
     await expectLater(
       fixture.session.withCompressionSample(await fixture.plan(), (_) async {}),
       throwsA(isA<FeatureUnavailable>()),
@@ -263,6 +264,44 @@ void main() {
     });
   }
 
+  test('sample times show tenths only when they matter', () {
+    String at(int ms) => sampleTime(Duration(milliseconds: ms));
+    expect(at(0), '0:00');
+    expect(at(1500), '0:01.5');
+    expect(at(2967), '0:03');
+    expect(at(59960), '1:00');
+    expect(at(604500), '10:04.5');
+  });
+
+  testWidgets('a drag keeps only its latest waiting seek', (tester) async {
+    final reviewed = await fixture.plan();
+    await tester.runAsync(
+      () => fixture.session.withCompressionSample(reviewed, (lease) async {
+        final controller = CompressionSampleController(lease);
+        await controller.open();
+        await controller.generate();
+        players.calls.clear();
+        players.heldSeek = Completer<void>();
+        players.seekEntered = Completer<void>();
+        final first = controller.seek(const Duration(milliseconds: 2500));
+        await players.seekEntered!.future;
+        final rest = [
+          for (final ms in [2000, 1500, 1000, 300])
+            controller.seek(Duration(milliseconds: ms)),
+        ];
+        players.heldSeek!.complete();
+        await first;
+        await Future.wait(rest);
+        expect(
+          players.calls.where((call) => call.startsWith('seek ')),
+          hasLength(2),
+        );
+        expect(controller.relativePosition, const Duration(milliseconds: 300));
+        await controller.close();
+      }),
+    );
+  });
+
   testWidgets('Generate and A/B controls act only after explicit taps', (
     tester,
   ) async {
@@ -276,10 +315,11 @@ void main() {
         await controller.open();
         await tester.pump();
         expect(fixture.engine.sampleCount, 0);
-        await tester.ensureVisible(find.text('Generate sample'));
+        expect(find.textContaining('Keep the app open'), findsOneWidget);
+        await tester.ensureVisible(find.text('Create sample'));
         await tester.pump();
-        expect(find.text('Generate sample').hitTestable(), findsOneWidget);
-        await tester.tap(find.text('Generate sample'));
+        expect(find.text('Create sample').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Create sample'));
         for (var i = 0; i < 100 && !controller.sampleReady; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
@@ -287,6 +327,16 @@ void main() {
         expect(controller.sampleReady, isTrue);
         expect(fixture.engine.sampleCount, 1);
         expect(fixture.jobs.records, isEmpty);
+        // Readable size and time, never raw bytes or microseconds.
+        final output = controller.lease.output!;
+        expect(
+          find.text(
+            'Sample: ${mediaSize(output.bytes)} · ${sampleTime(output.media.duration)}',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('000000'), findsNothing);
+        expect(find.textContaining('Keep the app open'), findsNothing);
         await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Sample'));
         await tester.pump();
         expect(
@@ -323,7 +373,7 @@ void main() {
           expect(
             tester
                 .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Generate sample'),
+                  find.widgetWithText(FilledButton, 'Create sample'),
                 )
                 .onPressed,
             isNull,
@@ -386,11 +436,11 @@ void main() {
           await tester.pump();
           expect(tester.takeException(), isNull);
           expect(
-            find.textContaining('Approximate preview of this range'),
+            find.textContaining('This sample is approximate'),
             findsOneWidget,
           );
-          await tester.scrollUntilVisible(find.text('Return to Setup'), 200);
-          expect(find.text('Return to Setup').hitTestable(), findsOneWidget);
+          await tester.scrollUntilVisible(find.text('Done'), 200);
+          expect(find.text('Done').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
           await controller.close();

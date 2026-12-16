@@ -7,21 +7,18 @@ import 'package:flutter/scheduler.dart';
 
 import '../../app/converter_session.dart';
 import '../../jobs/job_record.dart';
+import '../../shared/route_visibility.dart';
 import '../../storage/result_thumbnail_store.dart';
+import '../thumbnails/job_thumbnail_cache.dart';
 import 'card_surface.dart';
 
-/// One viewport's memory only. Keys bind immutable job/source/result identity,
-/// never queue position. A running encode can reuse pixels, never start reads.
-class QueueThumbnailController extends ChangeNotifier {
-  QueueThumbnailController(this.session);
-  final ConverterSession session;
-  final _images = <String, Uint8List>{};
-  final _attempted = <String>{};
-  List<JobRecord> _wanted = [];
-  Timer? _timer;
-  Future<void>? _work;
-  String? _active;
-  bool _enabled = false, _disposed = false, _readable = true;
+/// Queue previews of source (and finished) media. Keys bind immutable
+/// job/source/result identity, never queue position, so a running encode can
+/// keep showing a finished preview; it never starts reads (session busy).
+class QueueThumbnailController extends JobThumbnailCache {
+  QueueThumbnailController(super.session);
+
+  @override
   String key(JobRecord job) => jsonEncode([
     job.id,
     job.inputPath,
@@ -31,112 +28,19 @@ class QueueThumbnailController extends ChangeNotifier {
     if (job.state == JobState.completed)
       [job.resultPath, job.resultBytes, job.resultSha256, job.actual?.toJson()],
   ]);
-  Uint8List? image(JobRecord job) =>
-      _enabled && session.queueThumbnailEligible(job)
-      ? _images[key(job)]
-      : null;
-
-  void pause() {
-    _readable = false;
-    _timer?.cancel();
-    _timer = null;
-    if (_active != null) {
-      _attempted.remove(_active);
-      session.stopLibraryThumbnail().ignore();
-    }
-  }
-
-  void update(
-    List<JobRecord> jobs, {
-    required bool enabled,
-    bool readable = true,
-  }) {
-    if (_disposed) return;
-    _enabled = enabled;
-    _readable = readable;
-    _wanted = enabled
-        ? jobs
-              .where(session.queueThumbnailEligible)
-              .take(ResultThumbnailStore.maximumEntries)
-              .toList()
-        : [];
-    final keys = _wanted.map(key).toSet();
-    var pruned = false;
-    _images.removeWhere((k, bytes) {
-      if (keys.contains(k)) return false;
-      _evict(bytes);
-      pruned = true;
-      return true;
-    });
-    _attempted.removeWhere((k) => !keys.contains(k));
-    if (pruned) notifyListeners();
-    if (_active != null && (!keys.contains(_active) || !enabled)) {
-      session.stopLibraryThumbnail().ignore();
-    }
-    if (!enabled ||
-        !readable ||
-        session.isBusy ||
-        _work != null ||
-        _timer != null ||
-        _wanted.every((j) => _attempted.contains(key(j)))) {
-      return;
-    }
-    _timer = Timer(const Duration(milliseconds: 250), () {
-      _timer = null;
-      if (_disposed || !_enabled || !_readable || session.isBusy) return;
-      _work = _run().whenComplete(() {
-        _work = null;
-      });
-    });
-  }
-
-  Future<void> _run() async {
-    final epoch = session.thumbnailEpoch;
-    for (final job in List<JobRecord>.of(_wanted)) {
-      final identity = key(job);
-      bool current() =>
-          !_disposed &&
-          _enabled &&
-          _readable &&
-          session.thumbnailEpoch == epoch &&
-          _wanted.any((j) => key(j) == identity) &&
-          session.queueThumbnailEligible(job);
-      if (!current() || session.isBusy) break;
-      if (!_attempted.add(identity)) continue;
-      _active = identity;
-      final bytes = await session.queueThumbnail(job, current);
-      _active = null;
-      if (!current()) break;
-      if (bytes != null) _images[identity] = bytes;
-      if (!_disposed) notifyListeners();
-    }
-  }
-
-  static void _evict(Uint8List bytes) {
-    // Image.memory(cacheWidth:320) uses a resized provider/cache key.
-    ResizeImage.resizeIfNeeded(
-      ResultThumbnailStore.maximumEdge,
-      null,
-      MemoryImage(bytes),
-    ).evict().ignore();
-  }
 
   @override
-  void dispose() {
-    _disposed = true;
-    _enabled = false;
-    _timer?.cancel();
-    if (_active != null) session.stopLibraryThumbnail().ignore();
-    for (final bytes in _images.values) {
-      _evict(bytes);
-    }
-    _images.clear();
-    super.dispose();
-  }
+  bool eligible(JobRecord job) => session.queueThumbnailEligible(job);
+
+  @override
+  Future<Uint8List?> fetch(JobRecord job, bool Function() current) =>
+      session.queueThumbnail(job, current);
 }
 
-/// The Queue tab remains mounted in IndexedStack. Tab, route, lifecycle and
-/// actual clipped viewport eligibility are all required, not merely mount.
+/// The Queue tab remains mounted in IndexedStack. New reads need the tab
+/// active, the app in the foreground, the route in front and the row in the
+/// actual clipped viewport. Hiding only pauses; finished previews stay until
+/// the app is backgrounded or the system reports memory pressure.
 class QueueThumbnailScope extends StatefulWidget {
   const QueueThumbnailScope({
     super.key,
@@ -199,7 +103,13 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (!foreground) controller.update([], enabled: false);
+    if (!foreground) controller.stop().ignore();
+    schedule();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    controller.stop().ignore();
     schedule();
   }
 
@@ -209,11 +119,9 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       pending = false;
       if (!mounted) return;
-      final enabled =
-          widget.active &&
-          foreground &&
-          (ModalRoute.of(context)?.isCurrent ?? true) &&
-          TickerMode.valuesOf(context).enabled;
+      final enabled = widget.active && foreground && routeOnScreen(context);
+      // A popup keeps previews shown but must not start native work.
+      final inFront = routeInFront(context);
       final visible = <JobRecord>[];
       if (enabled) {
         for (final row in rows.toList()) {
@@ -229,11 +137,14 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
               !scroll.hasSize) {
             continue;
           }
-          final screen = Offset.zero & MediaQuery.sizeOf(context);
-          final viewport = (scroll.localToGlobal(Offset.zero) & scroll.size)
-              .intersect(screen);
-          if (!viewport.isEmpty &&
-              viewport.overlaps(box.localToGlobal(Offset.zero) & box.size)) {
+          // Measure in the scroll viewport's own space: a route transition
+          // moves the whole page (Android slides it off screen while a page
+          // pops), which must not read as rows scrolling away and prune them.
+          final bounds = MatrixUtils.transformRect(
+            box.getTransformTo(scroll),
+            Offset.zero & box.size,
+          );
+          if ((Offset.zero & scroll.size).overlaps(bounds)) {
             visible.add(row.widget.job);
           }
         }
@@ -241,7 +152,7 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
       controller.update(
         visible,
         enabled: enabled,
-        readable: pointers.isEmpty && !scrolling,
+        readable: pointers.isEmpty && !scrolling && inFront,
       );
     });
   }
@@ -256,10 +167,7 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active ||
-        !foreground ||
-        !(ModalRoute.of(context)?.isCurrent ?? true) ||
-        !TickerMode.valuesOf(context).enabled) {
+    if (!widget.active || !foreground || !routeOnScreen(context)) {
       controller.update([], enabled: false);
     }
     schedule();
@@ -268,7 +176,7 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
       child: Listener(
         onPointerDown: (event) {
           pointers.add(event.pointer);
-          controller.pause();
+          controller.pause().ignore();
         },
         onPointerUp: (event) {
           pointers.remove(event.pointer);
@@ -282,7 +190,7 @@ class _QueueThumbnailScopeState extends State<QueueThumbnailScope>
           onNotification: (event) {
             if (event is ScrollStartNotification) {
               scrolling = true;
-              controller.pause();
+              controller.pause().ignore();
             }
             if (event is ScrollEndNotification) scrolling = false;
             schedule();

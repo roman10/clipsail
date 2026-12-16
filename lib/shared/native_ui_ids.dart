@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 /// actions still pass through the ordinary route, lifecycle and owner guards.
 abstract final class NativeUiIds {
   static const libraryRoute = 'clipsail.route.library';
+  static const addMediaImportedCopies = 'clipsail.add-media.imported-copies';
   static const sourceRoute = 'clipsail.route.source';
   static const sourceChoosePhotos = 'clipsail.source.choose-photos';
   static const sourceChooseFile = 'clipsail.source.choose-file';
@@ -12,13 +13,21 @@ abstract final class NativeUiIds {
   static const sourceImportedCopies = 'clipsail.source.imported-copies';
   static const importedCopiesRoute = 'clipsail.route.imported-copies';
   static const importedCopiesClose = 'clipsail.imported-copies.close';
+  static const sourceReplace = 'clipsail.source.replace';
+  static const sourceReplaceSheet = 'clipsail.route.source-replace';
+  static const sourceRecentSeeAll = 'clipsail.source.recent-see-all';
   static const sourceAppendFiles = 'clipsail.source.append-files';
   static const sourceContinue = 'continue';
   static const sourceSelectionCount = 'clipsail.source.selection-count';
   static const batchReviewRoute = 'clipsail.route.batch-review';
   static const batchAddToQueue = 'clipsail.batch.add-to-queue';
   static const queueTab = 'clipsail.navigation.queue';
+  static const settingsOpenSource = 'clipsail.settings.open-source';
+  static const thirdPartyLicenses = 'clipsail.open-source.licenses';
   static const configureRoute = 'clipsail.route.configure';
+  static const audioConfigureRoute = 'clipsail.route.audio-configure';
+  static const presetsRoute = 'clipsail.route.presets';
+  static const presetsSaveCurrent = 'clipsail.presets.save-current';
   static const sampleRoute = 'clipsail.route.compression-sample';
   static const processingRoute = 'clipsail.route.processing';
   static const queueRoute = 'clipsail.route.queue';
@@ -39,6 +48,10 @@ abstract final class NativeUiIds {
 
   static String inputQuality(String attempt, String quality) =>
       input(attempt, 'quality-$quality');
+
+  /// Extract audio format rows; [format] is an `AudioTarget.name`.
+  static String inputFormat(String attempt, String format) =>
+      input(attempt, 'format-$format');
   static String inputEdit(String attempt, String edit) =>
       input(attempt, 'edit-$edit');
 

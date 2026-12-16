@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/conversion_task.dart';
 import 'package:video_converter/features/batch/batch_plan.dart';
+import 'package:video_converter/features/configure/conversion_plan.dart';
 import 'package:video_converter/inputs/selected_source.dart';
 import 'package:video_converter/inputs/input_store.dart';
 import 'package:video_converter/inputs/input_types.dart';
@@ -80,5 +81,16 @@ void main() {
     expect(valid.estimatedBytes, lessThan(plan(source()).estimatedBytes));
     expect(invalid.isReady, isFalse);
     expect(invalid.blockedReason, isNotNull);
+  });
+  test('video estimates carry an upper end; audio keeps its single figure', () {
+    final video = plan(source());
+    expect(video.estimatedMaxBytes, greaterThan(video.estimatedBytes));
+    expect(
+      video.estimatedMaxBytes,
+      (video.estimatedBytes * videoEstimateUpperFactor).ceil(),
+    );
+    final audio = plan(source(), task: ConversionTask.audio);
+    expect(audio.estimatedMaxBytes, audio.estimatedBytes);
+    expect(plan(source(video: false)).estimatedMaxBytes, 0);
   });
 }

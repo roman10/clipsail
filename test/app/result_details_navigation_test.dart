@@ -67,9 +67,11 @@ void main() {
             await tester.pump(const Duration(milliseconds: 20));
           }
           expect(runtime.entered.isCompleted, isTrue);
-          await tester.scrollUntilVisible(find.text('Details'), 200);
-          await tester.ensureVisible(find.text('Details'));
-          await tester.tap(find.widgetWithText(OutlinedButton, 'Details'));
+          final details = find.widgetWithText(ListTile, 'Media details');
+          await tester.scrollUntilVisible(details, 200);
+          await tester.pump();
+          expect(details.hitTestable(), findsOneWidget);
+          await tester.tap(details);
           await tester.pump();
           expect(runtime.cancels, 1);
           // Material Back is allowed while native thumbnail cancellation drains.

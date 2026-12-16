@@ -135,6 +135,19 @@ final class MediaPlatform: NSObject, FlutterPlugin, FlutterStreamHandler,
             DispatchQueue.main.async { result(capacity) }
           } catch { DispatchQueue.main.async { result(FlutterError(code: "storageUnavailable", message: nil, details: nil)) } }
         }
+      case "openProjectLink":
+        guard let address = args["url"] as? String,
+          [
+            "https://clipsail.app",
+            "https://github.com/roman10/clipsail",
+            "https://clipsail.app/privacy",
+            "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+          ].contains(address),
+          let url = URL(string: address) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
       case "diagnosticEnvironment":
         result(["osVersion": UIDevice.current.systemVersion,
           "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",

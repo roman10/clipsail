@@ -13,7 +13,7 @@ import 'package:video_converter/media/ffmpeg_runtime.dart';
 import 'package:video_converter/media/media_engine.dart';
 import 'package:video_converter/storage/storage_budget.dart';
 
-import 'video_plan_test.dart' show FakeRuntime;
+import 'video_plan_test.dart' show FakeRuntime, videoInfo;
 
 class CapacityRuntime extends FakeRuntime {
   CapacityRuntime(super.sizes);
@@ -101,6 +101,68 @@ void main() {
       code(MediaError.insufficientStorage),
     );
   });
+  test(
+    'video reserves three times the payload, audio two; both stay exact',
+    () {
+      const duration = Duration(seconds: 3);
+      const bitrate = 2128000;
+      const payload = 798000;
+      const fixed = 2 * 1024 * 1024 + StorageBudget.reserveBytes;
+      expect(StorageBudget.audioPayloadFactor, 2);
+      expect(StorageBudget.videoPayloadFactor, 3);
+      expect(
+        StorageBudget.conversionBytes(
+          duration,
+          bitrate,
+          payloadFactor: StorageBudget.videoPayloadFactor,
+        ),
+        3 * payload + fixed,
+      );
+      // The retained worst case is 2.62x the estimate, which is the payload
+      // plus 3% container. Three times covers it; two times did not.
+      const worst = payload * 1.03 * 2.62;
+      expect(2 * payload, lessThan(worst));
+      expect(3 * payload, greaterThan(worst));
+    },
+  );
+  test(
+    'video admission needs three times the payload before encoding starts',
+    () async {
+      final plan = VideoPlan.create(
+        videoInfo(),
+        const VideoSettings(),
+        VideoEncoder.mediaCodec,
+      );
+      final required = StorageBudget.conversionBytes(
+        plan.duration,
+        plan.videoBitrate + plan.audioBitrate,
+        payloadFactor: StorageBudget.videoPayloadFactor,
+      );
+      final twice = StorageBudget.conversionBytes(
+        plan.duration,
+        plan.videoBitrate + plan.audioBitrate,
+      );
+      expect(required, greaterThan(twice));
+      // Enough for the old two-times reserve, short of the three-times one.
+      final runtime = CapacityRuntime([200000])..free = required - 1;
+      final engine = FfmpegMediaEngine(runtime: runtime);
+      await expectLater(
+        engine.convertVideo(input: input, outputDirectory: output),
+        code(MediaError.insufficientStorage),
+      );
+      expect(runtime.encodeCount, 0);
+      await preserved();
+      // Space is queried fresh for the next explicit attempt.
+      runtime.free = required;
+      expect(
+        (await engine.convertVideo(
+          input: input,
+          outputDirectory: output,
+        )).bytes,
+        200000,
+      );
+    },
+  );
   test(
     'insufficient admission never starts encoding or creates a pending result',
     () async {

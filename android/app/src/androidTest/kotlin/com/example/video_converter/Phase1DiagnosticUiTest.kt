@@ -33,9 +33,10 @@ class Phase1DiagnosticUiTest : DiagnosticUiTest() {
         val before=reports()
         action("Settings").click(); action("Privacy").click()
         status("Processing stays on your device");device.pressBack()
-        action("Help and support").click(); status("hello@clipsail.app");status("Publisher: roman10");status("Version ")
+        action("Contact support").click(); status("hello@clipsail.app")
         val evidence=File(context.getExternalFilesDir(null),"phase1-support").apply { mkdirs() }
         device.takeScreenshot(File(evidence,"help-contact.png"))
+        device.pressBack(); status("Version ")
         action("Create support report").click()
         assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),20_000))
         assertEquals("Preview must not create an exported report",before,reports())

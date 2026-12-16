@@ -5,6 +5,11 @@ import 'compression_policy.dart';
 import 'source_profile.dart';
 import '../../media/media_engine.dart';
 
+/// Largest retained ratio of actual output size to the requested-bitrate
+/// estimate (2.62: 1080p MP4 of a detailed camera clip on MediaCodec), rounded
+/// up. Simple clips land near 1.0, so the real size is inside [1, factor].
+const videoEstimateUpperFactor = 2.65;
+
 /// The exact request reviewed by the user, bound to a verified import.
 /// Device/runtime qualification is separate from compiled encoder availability.
 class ConversionPlan {
@@ -121,6 +126,12 @@ class ConversionPlan {
               8000000 *
               1.03)
           .ceil();
+
+  /// Upper end of the size range. Hardware encoders treat the bitrate as a
+  /// soft target, so detailed footage can exceed [estimatedBytes] by
+  /// [videoEstimateUpperFactor]; see the 9 December 2026 phase-2 note.
+  int get estimatedMaxBytes =>
+      (estimatedBytes * videoEstimateUpperFactor).ceil();
 
   bool matches(SelectedSource? selection) =>
       selection != null && identical(source, selection);

@@ -7,6 +7,9 @@ import 'package:video_player/video_player.dart';
 import '../../app/converter_session.dart';
 import '../../media/media_engine.dart';
 import '../../shared/media_edit_labels.dart';
+import '../../shared/widgets/page_content.dart';
+import '../../l10n/app_strings.dart';
+import 'trim_timeline.dart';
 
 /// Playback reads only the already committed private selection. No URL or
 /// provider grant enters the player, and it owns no persistent cache.
@@ -17,11 +20,27 @@ class MediaPreview extends StatefulWidget {
     required this.source,
     required this.edits,
     required this.enabled,
+    this.showTrim = false,
+    this.onEditsChanged,
+    this.inputAttempt,
+    this.audioOnly = false,
   });
   final ConverterSession session;
   final SelectedSource source;
   final MediaEdits edits;
   final bool enabled;
+
+  /// Put the trim handles and times on the preview's strip, next to the
+  /// playhead. [onEditsChanged] null keeps them visible but inert.
+  final bool showTrim;
+  final ValueChanged<MediaEdits>? onEditsChanged;
+
+  /// Owner for the native ids on the strip, its handles, playhead and times.
+  final String? inputAttempt;
+
+  /// Audio results show a compact player without the video frame or
+  /// thumbnails. Playback still covers only the trimmed range.
+  final bool audioOnly;
   @override
   State<MediaPreview> createState() => _MediaPreviewState();
 }
@@ -43,7 +62,6 @@ class _MediaPreviewState extends State<MediaPreview>
   bool _tickerEnabled = true;
   int _playbackIntent = 0;
   List<Uint8List> _frames = const [];
-  bool _filmstripUnavailable = false;
 
   @override
   void initState() {
@@ -72,20 +90,17 @@ class _MediaPreviewState extends State<MediaPreview>
       TickerMode.valuesOf(context).enabled;
 
   Future<void> _loadFrames() async {
-    if (!mounted || widget.source.media.video == null) return;
+    if (!mounted || widget.source.media.video == null || widget.audioOnly) {
+      return;
+    }
     final reviewed = widget.source;
     try {
       final frames = await widget.session.previewFrames(reviewed);
       if (mounted && identical(reviewed, widget.source)) {
-        setState(() {
-          _frames = frames;
-          _filmstripUnavailable = frames.isEmpty;
-        });
+        setState(() => _frames = frames);
       }
     } catch (_) {
-      if (mounted && identical(reviewed, widget.source)) {
-        setState(() => _filmstripUnavailable = true);
-      }
+      // Without frames the strip shows a plain track; trimming still works.
     }
   }
 
@@ -202,7 +217,6 @@ class _MediaPreviewState extends State<MediaPreview>
       _editsWork = null;
       _appliedEdits = null;
       _frames = const [];
-      _filmstripUnavailable = false;
       _open();
       return;
     }
@@ -264,209 +278,206 @@ class _MediaPreviewState extends State<MediaPreview>
     }
   }
 
-  Widget _filmstrip() {
-    if (_frames.isEmpty) {
-      return _filmstripUnavailable && widget.source.media.video != null
-          ? const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                'Frame strip unavailable. Use playback or exact trim times.',
-              ),
-            )
-          : const SizedBox.shrink();
+  void _seek(Duration at) {
+    final controller = _controller;
+    if (!widget.enabled || !_ready || _unavailable || controller == null) {
+      return;
     }
-    return PreviewFilmstrip(
-      frames: _frames,
-      duration: widget.source.media.duration,
-      onSeek: !widget.enabled || !_ready
-          ? null
-          : (at) {
-              final intent = ++_playbackIntent;
-              final controller = _controller!;
-              final end = widget.edits.trimEnd ?? widget.source.media.duration;
-              final clamped = at < widget.edits.trimStart
-                  ? widget.edits.trimStart
-                  : at > end
-                  ? end
-                  : at;
-              unawaited(_seekTo(controller, clamped, intent));
-            },
+    final intent = ++_playbackIntent;
+    final end = widget.edits.trimEnd ?? widget.source.media.duration;
+    final clamped = at < widget.edits.trimStart
+        ? widget.edits.trimStart
+        : at > end
+        ? end
+        : at;
+    unawaited(_seekTo(controller, clamped, intent));
+  }
+
+  Widget _playButton(
+    VideoPlayerController? controller, {
+    bool overlay = false,
+  }) {
+    final playing = controller?.value.isPlaying ?? false;
+    final onPressed =
+        controller != null && widget.enabled && _visibleForPlayback
+        ? _toggle
+        : null;
+    final tooltip = playing
+        ? context.tr('Pause preview')
+        : context.tr('Play selected range');
+    final icon = Icon(playing ? Icons.pause : Icons.play_arrow);
+    if (!overlay) {
+      return IconButton.filledTonal(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: icon,
+      );
+    }
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      iconSize: 32,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(56, 56),
+        backgroundColor: Colors.black54,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: Colors.black38,
+        disabledForegroundColor: Colors.white60,
+        side: const BorderSide(color: Colors.white38, width: 2),
+      ),
+      icon: icon,
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    if (_unavailable) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _filmstrip(),
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Preview is unavailable for this file. You can still set exact trim times and convert.',
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    if (!_ready) {
-      return const SizedBox(
-        height: 120,
-        child: Center(
-          child: CircularProgressIndicator.adaptive(
-            semanticsLabel: 'Loading preview',
-          ),
-        ),
-      );
-    }
-    final controller = _controller!;
-    final start = widget.edits.trimStart.inMicroseconds.toDouble();
-    final end = (widget.edits.trimEnd ?? widget.source.media.duration)
-        .inMicroseconds
-        .toDouble();
-    final position = controller.value.position.inMicroseconds.toDouble().clamp(
-      start,
-      end,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.source.media.video != null)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: ColoredBox(
-              color: Colors.black,
-              child: SizedBox(
-                height: 180,
-                child: Center(
-                  child: Transform.flip(
-                    flipX: widget.edits.flipHorizontal,
-                    flipY: widget.edits.flipVertical,
-                    child: RotatedBox(
-                      quarterTurns: widget.edits.quarterTurns,
-                      child: AspectRatio(
-                        aspectRatio: controller.value.aspectRatio,
-                        child: VideoPlayer(controller),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        _filmstrip(),
-        Row(
-          children: [
-            IconButton.filledTonal(
-              tooltip: controller.value.isPlaying
-                  ? 'Pause preview'
-                  : 'Play selected range',
-              onPressed: widget.enabled && _visibleForPlayback ? _toggle : null,
-              icon: Icon(
-                controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
-              ),
-            ),
-            Expanded(
-              child: Slider.adaptive(
-                key: const ValueKey('preview-seek'),
-                min: start,
-                max: end,
-                value: position,
-                label: editTime(controller.value.position),
-                semanticFormatterCallback: (value) =>
-                    editTime(Duration(microseconds: value.round())),
-                onChanged: !widget.enabled
-                    ? null
-                    : (value) {
-                        final intent = ++_playbackIntent;
-                        unawaited(
-                          _seekTo(
-                            controller,
-                            Duration(microseconds: value.round()),
-                            intent,
-                          ),
-                        );
-                      },
-              ),
-            ),
-          ],
-        ),
-        Text(
-          'Preview ${editTime(controller.value.position)}',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
-    );
-  }
-}
-
-/// Every frame is a labeled seek target with a full 48-point tap area. A narrow
-/// viewport scrolls the strip rather than squeezing six targets below that size.
-class PreviewFilmstrip extends StatelessWidget {
-  const PreviewFilmstrip({
-    super.key,
-    required this.frames,
-    required this.duration,
-    this.onSeek,
-  });
-  final List<Uint8List> frames;
-  final Duration duration;
-  final ValueChanged<Duration>? onSeek;
-
-  @override
-  Widget build(BuildContext context) {
-    if (frames.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget _videoFrame(
+    VideoPlayerController? controller,
+    Duration? position,
+    Duration end,
+  ) => ClipRRect(
+    borderRadius: BorderRadius.circular(16),
+    child: ColoredBox(
+      color: Colors.black,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final width = (constraints.maxWidth / frames.length).clamp(
-            48.0,
-            160.0,
+          const compactHeight = 180.0;
+          final maxHeight = (MediaQuery.sizeOf(context).height * .4).clamp(
+            compactHeight,
+            320.0,
           );
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < frames.length; i++)
-                    Semantics(
-                      key: ValueKey('preview-frame-$i'),
-                      button: true,
-                      enabled: onSeek != null,
-                      label:
-                          'Preview frame ${i + 1}, seek to ${editTime(Duration(microseconds: duration.inMicroseconds * i ~/ frames.length))}',
-                      child: InkWell(
-                        onTap: onSeek == null
-                            ? null
-                            : () => onSeek!(
-                                Duration(
-                                  microseconds:
-                                      duration.inMicroseconds *
-                                      i ~/
-                                      frames.length,
+          final height = usesWideMediaLayout(context)
+              ? (constraints.maxWidth * 9 / 16).clamp(compactHeight, maxHeight)
+              : compactHeight;
+          return SizedBox(
+            height: height,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: controller == null
+                      ? Center(
+                          child: CircularProgressIndicator.adaptive(
+                            semanticsLabel: context.tr('Loading preview'),
+                          ),
+                        )
+                      : GestureDetector(
+                          // The overlaid button is the accessible control.
+                          excludeFromSemantics: true,
+                          onTap: widget.enabled && _visibleForPlayback
+                              ? _toggle
+                              : null,
+                          child: Center(
+                            child: Transform.flip(
+                              flipX: widget.edits.flipHorizontal,
+                              flipY: widget.edits.flipVertical,
+                              child: RotatedBox(
+                                quarterTurns: widget.edits.quarterTurns,
+                                child: AspectRatio(
+                                  aspectRatio: controller.value.aspectRatio,
+                                  child: VideoPlayer(controller),
                                 ),
                               ),
-                        child: Image.memory(
-                          frames[i],
-                          width: width,
-                          height: 48,
-                          fit: BoxFit.cover,
-                          excludeFromSemantics: true,
+                            ),
+                          ),
+                        ),
+                ),
+                if (controller != null) ...[
+                  Center(child: _playButton(controller, overlay: true)),
+                  if (position != null)
+                    PositionedDirectional(
+                      start: 8,
+                      bottom: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            '${shortTime(position)} / ${shortTime(end)}',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: Colors.white),
+                          ),
                         ),
                       ),
                     ),
                 ],
-              ),
+              ],
             ),
           );
         },
       ),
+    ),
+  );
+
+  Widget _audioRow(
+    VideoPlayerController? controller,
+    Duration? position,
+    Duration end,
+  ) => Row(
+    children: [
+      _playButton(controller),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(
+          position == null
+              ? shortTime(end - widget.edits.trimStart)
+              : '${shortTime(position)} / ${shortTime(end)}',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final media = widget.source.media;
+    final showFrame = media.video != null && !widget.audioOnly;
+    final controller = _ready && !_unavailable ? _controller : null;
+    final start = widget.edits.trimStart;
+    final end = widget.edits.trimEnd ?? media.duration;
+    Duration? position;
+    if (controller != null) {
+      final at = controller.value.position;
+      position = at < start ? start : (at > end ? end : at);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_unavailable)
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                context.tr(
+                  'Preview is unavailable for this file. You can still set exact trim times and convert.',
+                ),
+              ),
+            ),
+          )
+        else if (showFrame)
+          _videoFrame(controller, position, end)
+        else
+          _audioRow(controller, position, end),
+        const SizedBox(height: 8),
+        TrimTimeline(
+          duration: media.duration,
+          value: widget.edits,
+          onChanged: widget.showTrim ? widget.onEditsChanged : null,
+          trimmable: widget.showTrim,
+          inputAttempt: widget.inputAttempt,
+          frames: showFrame || _unavailable && !widget.audioOnly
+              ? _frames
+              : const [],
+          waveform: !showFrame && media.video == null || widget.audioOnly,
+          position: position,
+          onSeek: controller == null || !widget.enabled ? null : _seek,
+        ),
+      ],
     );
   }
 }

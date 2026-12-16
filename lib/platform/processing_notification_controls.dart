@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../shared/widgets/page_heading.dart';
 import '../shared/widgets/settings_row.dart';
 import 'processing_notifications.dart';
+import '../l10n/app_strings.dart';
 
 /// Optional notification access. Conversion never depends on the decision.
 class ProcessingNotificationControls extends StatefulWidget {
@@ -126,12 +127,12 @@ class _ProcessingNotificationControlsState
                     children: [
                       Expanded(
                         child: PageHeading(
-                          'Processing notifications',
+                          context.tr('Processing notifications'),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Close',
+                        tooltip: context.tr('Close'),
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.close),
                       ),
@@ -144,7 +145,7 @@ class _ProcessingNotificationControlsState
                       onPressed: widget.enabled && !_working
                           ? () => _act(widget.platform.openSettings)
                           : null,
-                      child: const Text('Notification settings'),
+                      child: Text(context.tr('Notification settings')),
                     ),
                 ],
               ),
@@ -168,12 +169,12 @@ class _ProcessingNotificationControlsState
         const Divider(height: 1),
         SettingsRow(
           icon: Icons.notifications_outlined,
-          title: 'Processing notifications',
+          title: context.tr('Processing notifications'),
           value: _failed
-              ? 'Check'
+              ? context.tr('Check')
               : _access == ProcessingNotificationAccess.enabled
-              ? 'On'
-              : 'Off',
+              ? context.tr('On')
+              : context.tr('Off'),
           onTap: widget.enabled ? _openDetails : null,
         ),
       ],
@@ -188,18 +189,20 @@ class _ProcessingNotificationControlsState
     if (_failed) {
       return TextButton(
         onPressed: enabled ? _refresh : null,
-        child: const Text('Check processing notifications'),
+        child: Text(context.tr('Check processing notifications')),
       );
     }
     if (_access == null) return const SizedBox.shrink();
     if (_access == ProcessingNotificationAccess.enabled) {
-      return const Text('Processing notifications are on.');
+      return Text(context.tr('Processing notifications are on.'));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Processing notifications are off. Allow them to see progress and Cancel outside the app. Conversion still works; you can cancel in the app.',
+        Text(
+          context.tr(
+            'Processing notifications are off. Allow them to see progress and Cancel outside the app. Conversion still works; you can cancel in the app.',
+          ),
         ),
         Wrap(
           spacing: 12,
@@ -211,13 +214,13 @@ class _ProcessingNotificationControlsState
                         await widget.platform.request();
                       })
                     : null,
-                child: const Text('Allow notifications'),
+                child: Text(context.tr('Allow notifications')),
               ),
             TextButton(
               onPressed: enabled
                   ? () => _act(widget.platform.openSettings)
                   : null,
-              child: const Text('Notification settings'),
+              child: Text(context.tr('Notification settings')),
             ),
           ],
         ),

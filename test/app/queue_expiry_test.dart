@@ -126,9 +126,9 @@ void main() {
         180,
       );
       expect(find.text('Original expired · reselect required'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Reselect original'), 180);
-      expect(find.text('Reselect original'), findsOneWidget);
-      expect(find.text('Retry this file'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Reselect'), 180);
+      expect(find.text('Reselect'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
       expect(f.engine.audioCount, 0);
       expect(
         f.session.queue.record!.members.single.state,

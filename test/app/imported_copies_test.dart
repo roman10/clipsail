@@ -261,7 +261,13 @@ void main() {
       expect(find.text('Shared media is ready to review.'), findsNothing);
       await tester.tap(find.text('Imported copies'));
       await tester.pumpAndSettle();
-      expect(find.text('Retained clip.mov'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SimpleDialog),
+          matching: find.text('Retained clip.mov'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(session.source, isNull);
@@ -286,7 +292,10 @@ void main() {
       await tester.pumpAndSettle();
       final row = tester.widget<SimpleDialogOption>(
         find.ancestor(
-          of: find.text('Retained clip.mov'),
+          of: find.descendant(
+            of: find.byType(SimpleDialog),
+            matching: find.text('Retained clip.mov'),
+          ),
           matching: find.byType(SimpleDialogOption),
         ),
       );
@@ -308,7 +317,14 @@ void main() {
         reason: snapshot(),
       );
       expect(session.isBusy, isFalse, reason: snapshot());
-      await tester.runAsync(() => tester.tap(find.text('Retained clip.mov')));
+      await tester.runAsync(
+        () => tester.tap(
+          find.descendant(
+            of: find.byType(SimpleDialog),
+            matching: find.text('Retained clip.mov'),
+          ),
+        ),
+      );
       // Hash streams and dialog continuations may cross real/fake zones. Drive
       // both explicitly; never settle an animation while inspection is active.
       for (
@@ -327,14 +343,85 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.source?.input.attempt, 'recovered-1234');
       expect(session.acquisition, AcquisitionState.ready);
-      expect(
-        find.text('Imported copy verified. Your original stays unchanged.'),
-        findsOneWidget,
-      );
+      expect(find.text('Original untouched'), findsOneWidget);
       expect(f.engine.videoCount + f.engine.audioCount, 0);
       expect(recovered.acquireCount, 0);
       expect(session.jobs.retainedRecords, isEmpty);
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('Recently added strip selects through the guarded path', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await commit('recovered-1234', name: 'Retained clip.mov');
+      await reopen(['recovered-1234']);
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: SourcePage(loadSession: () async => session)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Recently added'), findsOneWidget);
+    final strip = find.ancestor(
+      of: find.text('Retained clip.mov'),
+      matching: find.byType(InkWell),
+    );
+    expect(strip, findsOneWidget);
+    // Backgrounded: the same lifecycle guard as the dialog makes a tap a no-op.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.tap(strip);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(session.source, isNull);
+    expect(session.acquisition, AcquisitionState.idle);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() => tester.tap(strip));
+    for (
+      var i = 0;
+      i < 100 &&
+          (session.isBusy || session.acquisition == AcquisitionState.idle);
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(session.source?.input.attempt, 'recovered-1234');
+    expect(find.text('Recently added'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Recently added strip is hidden while an import is busy', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await commit('recovered-1234', name: 'Retained clip.mov');
+      await reopen(['recovered-1234']);
+    });
+    final pending = Completer<bool>();
+    f.input.onAcquire = (id, kind, progress) => pending.future;
+    f.input.onCancel = () => pending.complete(false);
+    await tester.pumpWidget(
+      MaterialApp(home: SourcePage(loadSession: () async => session)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Files'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.isBusy, isTrue);
+    expect(find.text('Recently added'), findsNothing);
+    expect(session.source, isNull);
+    await tester.ensureVisible(find.text('Cancel import'));
+    await tester.tap(find.text('Cancel import'));
+    for (var i = 0; i < 50 && session.isBusy; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(session.isBusy, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

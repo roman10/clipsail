@@ -173,6 +173,7 @@ class FfmpegMediaEngine implements MediaEngine, CompressionSampleEngine {
       StorageBudget.conversionBytes(
         plan.duration,
         plan.videoBitrate + plan.audioBitrate,
+        payloadFactor: StorageBudget.videoPayloadFactor,
       ),
     );
     final directory = await outputDirectory.createTemp('pending-');
@@ -192,6 +193,7 @@ class FfmpegMediaEngine implements MediaEngine, CompressionSampleEngine {
           requiredBytes: StorageBudget.conversionBytes(
             plan.duration,
             bitrate + plan.audioBitrate,
+            payloadFactor: StorageBudget.videoPayloadFactor,
           ),
           duration: plan.duration,
           onProgress: onProgress,

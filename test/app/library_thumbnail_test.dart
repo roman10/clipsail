@@ -19,6 +19,7 @@ import 'package:video_converter/storage/result_thumbnail_store.dart';
 import '../result_thumbnail_test.dart' show ThumbnailRuntime;
 import '../support/session_fixture.dart';
 import '../support/thumbnail_image.dart';
+import '../support/widget_thumbnail_drain.dart';
 
 Future<void> _convert(SessionFixture f) async {
   await f.session.acquire(InputKind.files);
@@ -215,67 +216,69 @@ void main() {
     },
   );
 
-  testWidgets(
-    'scrolling a 35-result Library advances the bounded thumbnail window',
-    (tester) async {
-      await tester.runAsync(() async {
-        for (var i = 1; i < 35; i++) {
-          await _convert(f);
+  for (final grid in [false, true]) {
+    testWidgets(
+      'scrolling a 35-result ${grid ? 'grid' : 'list'} Library advances the bounded thumbnail window',
+      (tester) async {
+        await tester.runAsync(() async {
+          for (var i = 1; i < 35; i++) {
+            await _convert(f);
+          }
+        });
+        final newest = f.session.jobs.records.first;
+        final oldest = f.session.jobs.records.last;
+        Widget app(bool active) => MaterialApp(
+          home: LibraryPage(
+            session: f.session,
+            active: active,
+            onReload: () {},
+            onOpen: (_) {},
+            onSelectTask: (_) {},
+            onAddMedia: (_) {},
+          ),
+        );
+        LibraryRow row(JobRecord job) => tester.widget<LibraryRow>(
+          find.ancestor(
+            of: find.byKey(ValueKey('open-${job.id}')),
+            matching: find.byType(LibraryRow),
+          ),
+        );
+        Future<void> waitFor(JobRecord job) async {
+          for (var i = 0; i < 1000 && row(job).thumbnail == null; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 1)),
+            );
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+          expect(row(job).thumbnail, isNotNull);
         }
-      });
-      final newest = f.session.jobs.records.first;
-      final oldest = f.session.jobs.records.last;
-      Widget app(bool active) => MaterialApp(
-        home: LibraryPage(
-          session: f.session,
-          active: active,
-          onReload: () {},
-          onOpen: (_) {},
-          onSelectTask: (_) {},
-          onAddMedia: (_) {},
-        ),
-      );
-      LibraryRow row(JobRecord job) => tester.widget<LibraryRow>(
-        find.ancestor(
-          of: find.byKey(ValueKey('open-${job.id}')),
-          matching: find.byType(LibraryRow),
-        ),
-      );
-      Future<void> waitFor(JobRecord job) async {
-        for (var i = 0; i < 1000 && row(job).thumbnail == null; i++) {
+
+        await tester.pumpWidget(app(true));
+        if (grid) await tester.tap(find.byTooltip('Grid view'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await waitFor(newest);
+        expect(row(oldest).thumbnail, isNull);
+        await tester.ensureVisible(find.byKey(ValueKey('open-${oldest.id}')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await waitFor(oldest);
+        expect(row(newest).thumbnail, isNull);
+        expect(
+          find.byType(Image).evaluate().length,
+          lessThanOrEqualTo(ResultThumbnailStore.maximumEntries),
+        );
+        await tester.pumpWidget(app(false));
+        for (var i = 0; i < 1000 && f.session.isBusy; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 1)),
           );
           await tester.pump(const Duration(milliseconds: 1));
         }
-        expect(row(job).thumbnail, isNotNull);
-      }
-
-      await tester.pumpWidget(app(true));
-      await tester.tap(find.byTooltip('Grid view'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await waitFor(newest);
-      expect(row(oldest).thumbnail, isNull);
-      await tester.ensureVisible(find.byKey(ValueKey('open-${oldest.id}')));
-      await tester.pump(const Duration(milliseconds: 300));
-      await waitFor(oldest);
-      expect(row(newest).thumbnail, isNull);
-      expect(
-        find.byType(Image).evaluate().length,
-        lessThanOrEqualTo(ResultThumbnailStore.maximumEntries),
-      );
-      await tester.pumpWidget(app(false));
-      for (var i = 0; i < 1000 && f.session.isBusy; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 1)),
-        );
-        await tester.pump(const Duration(milliseconds: 1));
-      }
-      expect(f.session.isBusy, isFalse);
-      expect(find.byType(Image), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+        expect(f.session.isBusy, isFalse);
+        expect(find.byType(Image), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'grid renders a verified cached image, hiding Library removes it',
@@ -313,6 +316,96 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'grid preview survives the manage menu and its actions, not a full page',
+    (tester) async {
+      final job = f.session.jobs.records.single;
+      await tester.runAsync(
+        () =>
+            ResultThumbnailStore(f.root)
+                .write(job.resultSha256!, thumbnailImage()),
+      );
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: LibraryPage(
+            session: f.session,
+            onReload: () {},
+            onOpen: (_) {},
+            onSelectTask: (_) {},
+            onAddMedia: (_) {},
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Grid view'));
+      Future<void> settlePreview() async {
+        await tester.pump(const Duration(milliseconds: 300));
+        for (
+          var i = 0;
+          i < 1000 && find.byType(Image).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 1)),
+          );
+          await tester.pump(const Duration(milliseconds: 1));
+        }
+        expect(find.byType(Image), findsOneWidget);
+      }
+
+      await settlePreview();
+      final image = tester.widget<Image>(find.byType(Image)).image;
+
+      // A popup route is not opaque: the preview must neither blink to the
+      // type icon nor be regenerated when the menu opens or closes.
+      await tester.tap(find.byKey(ValueKey('manage-${job.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from Library'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.widget<Image>(find.byType(Image)).image, image);
+
+      // Choosing an action pauses native work but keeps the cached preview.
+      await tester.tap(find.byKey(ValueKey('manage-${job.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete app-owned result'));
+      for (
+        var i = 0;
+        i < 500 && find.text('Keep result').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.text('Keep result'), findsOneWidget);
+      await tester.tap(find.text('Keep result'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.widget<Image>(find.byType(Image)).image, image);
+
+      // An opaque page still hides previews.
+      navigator.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => const Scaffold(body: Text('Cover Library')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Image, skipOffstage: false), findsNothing);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await settlePreview();
+
+      expect(runtime.arguments, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await drainWidgetThumbnails(tester, f.session);
+      expect(tester.takeException(), isNull);
+    },
+  );
   // Capture enabled controls before visibility changes: rebuilding disabled
   // controls alone cannot protect a deferred callback that already exists.
   for (final hiddenBy in ['route', 'tab']) {
@@ -336,8 +429,8 @@ void main() {
         await tester.pumpWidget(app(true));
         final row = tester.widget<LibraryRow>(find.byType(LibraryRow));
         final select = tester
-            .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Select results'),
+            .widget<IconButton>(
+              find.byKey(const ValueKey('library-select-results')),
             )
             .onPressed!;
         final before = await tester.runAsync(() => _persistent(f.root));
@@ -392,6 +485,7 @@ void main() {
           await tester.pumpAndSettle();
         }
         await tester.pumpWidget(const SizedBox.shrink());
+        await drainWidgetThumbnails(tester, f.session);
         expect(tester.takeException(), isNull);
       });
     }
@@ -401,7 +495,7 @@ void main() {
     testWidgets(
       leaveDuringDrain
           ? 'leaving Library during native thumbnail drain drops deferred action'
-          : 'two Library callbacks waiting for one drain admit one confirmation',
+          : 'two Library callbacks waiting for one drain admit one removal',
       (tester) async {
         var opens = 0;
         Widget app(bool active) => MaterialApp(
@@ -443,29 +537,25 @@ void main() {
         ); // Cancellation has not released owner.
         if (leaveDuringDrain) await tester.pumpWidget(app(false));
         runtime.release!.complete();
-        var maxDialogs = 0, confirmations = 0;
+        var maxNotices = 0;
         for (var i = 0; i < 1000; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 2)),
           );
           await tester.pump(const Duration(milliseconds: 10));
           final count = find
-              .text('Remove entry from Library?', skipOffstage: false)
+              .text('Removed from Library', skipOffstage: false)
               .evaluate()
               .length;
-          if (count > maxDialogs) maxDialogs = count;
-          final keep = find.text('Keep entry');
-          if (keep.evaluate().isNotEmpty) {
-            confirmations++;
-            await tester.tap(keep.last);
-            // Closing management legitimately enables grid previews again.
-            // Hide the tab before another preview timer can start.
-            await tester.pumpWidget(app(false));
-            await tester.pumpAndSettle();
-          }
+          if (count > maxNotices) maxNotices = count;
         }
-        expect(maxDialogs, leaveDuringDrain ? 0 : 1);
-        expect(confirmations, leaveDuringDrain ? 0 : 1);
+        // Removal needs no confirmation, so the single admitted callback
+        // removes the entry once after the drain; leaving drops it.
+        expect(maxNotices, leaveDuringDrain ? 0 : 1);
+        expect(
+          f.session.jobs.records,
+          leaveDuringDrain ? hasLength(1) : isEmpty,
+        );
         expect(opens, 0);
         expect(runtime.calls, 1);
         expect(runtime.clears, 1);
@@ -476,7 +566,9 @@ void main() {
               f.platform.shareCount,
           0,
         );
-        expect(await tester.runAsync(() => _persistent(f.root)), before);
+        if (leaveDuringDrain) {
+          expect(await tester.runAsync(() => _persistent(f.root)), before);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
         expect(tester.takeException(), isNull);
       },

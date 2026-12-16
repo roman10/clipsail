@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:video_converter/features/configure/media_preview.dart';
+import 'package:video_converter/features/configure/trim_timeline.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/media/media_edits.dart';
 
@@ -165,8 +166,8 @@ void main() {
     await initialize(tester);
     // Reach the range end through the real enabled seek callback, then hold
     // the restart seek while a separate lifecycle/settings event invalidates it.
-    final slider = tester.widget<Slider>(find.byType(Slider));
-    slider.onChanged!(slider.max);
+    final strip = tester.widget<TrimStrip>(find.byType(TrimStrip));
+    strip.onSeek!(fixture.session.source!.media.duration);
     await pumpPlayer(tester);
     player.heldSeek = Completer<void>();
     player.seekEntered = Completer<void>();

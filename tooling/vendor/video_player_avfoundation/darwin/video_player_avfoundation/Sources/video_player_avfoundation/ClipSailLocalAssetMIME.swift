@@ -24,8 +24,10 @@ enum ClipSailLocalAssetMIME {
     guard let major, !compatible.contains(where: { $0 == nil }) else { return nil }
     let brands = Set(compatible.compactMap { $0 } + [major])
     if mp4Brands.contains(major) && brands.isSubset(of: mp4Brands) { return "video/mp4" }
-    // QuickTime, mixed/unknown and audio-only brands stay unforced until their
-    // actual native override behavior has separate qualification evidence.
+    // iPhone camera movies: QuickTime major with no other brand.
+    if brands == ["qt  "] { return "video/quicktime" }
+    // Mixed, unknown and audio-only brands stay unforced until their actual
+    // native override behavior has separate qualification evidence.
     return nil
   }
 

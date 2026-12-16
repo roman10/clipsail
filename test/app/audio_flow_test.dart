@@ -41,8 +41,8 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(find.byType(AudioConfigurePage), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('MP3 · widely supported'), 200);
-      expect(find.text('MP3 · widely supported'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('MP3'), 200);
+      expect(find.text('MP3'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -67,7 +67,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(getStart(), 200);
       await tester.ensureVisible(getStart());
-      await revealMediaSetup(tester, find.text('M4A · AAC audio'));
+      await revealMediaSetup(tester, find.text('M4A'));
       await settleMediaSetup(tester, f.session);
       // Invoke retained rendered callbacks within the same frame.
       final oldStart = tester.widget<FilledButton>(getStart()).onPressed!;
@@ -150,7 +150,7 @@ void main() {
       find.text('The required encoder is missing from this build.'),
       150,
     );
-    final m4a = find.text('M4A · AAC audio');
+    final m4a = find.text('M4A');
     await revealMediaSetup(tester, m4a);
     await settleMediaSetup(tester, f.session);
     expect(f.session.isBusy, isFalse);
@@ -182,11 +182,14 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: ResultView(controller: controller)),
       );
-      expect(find.text('Your audio is ready.'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Listen to audio'), 150);
-      await tester.ensureVisible(find.text('Listen to audio'));
+      expect(find.byKey(const Key('result-open')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('result-open')),
+        150,
+      );
+      await tester.ensureVisible(find.byKey(const Key('result-open')));
       await tester.runAsync(() async {
-        await tester.tap(find.text('Listen to audio'));
+        await tester.tap(find.byKey(const Key('result-open')));
         await f.session.jobs.whenIdle();
       });
       await tester.pumpAndSettle();
@@ -227,11 +230,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('M4A · AAC audio'), 150);
-    await tester.ensureVisible(find.text('M4A · AAC audio'));
+    await tester.scrollUntilVisible(find.text('M4A'), 150);
+    await tester.ensureVisible(find.text('M4A'));
     await tester.pumpAndSettle();
-    expect(find.text('M4A · AAC audio').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('M4A · AAC audio'));
+    expect(find.text('M4A').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('M4A'));
     await tester.pump();
     await tester.scrollUntilVisible(getStart(), 200);
     await tester.ensureVisible(getStart());

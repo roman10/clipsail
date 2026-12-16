@@ -4,6 +4,7 @@ import '../platform/file_types.dart';
 import 'diagnostic_controller.dart';
 import 'diagnostic_report.dart';
 import 'diagnostic_store.dart';
+import '../l10n/app_strings.dart';
 
 class DiagnosticPage extends StatefulWidget {
   const DiagnosticPage({
@@ -119,13 +120,15 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     return PopScope(
       canPop: !controller.busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Diagnostic report')),
+        appBar: AppBar(title: Text(context.tr('Diagnostic report'))),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Text(
-                'Edit or remove anything you do not want to include. Nothing is sent automatically. Saving and sharing use exactly the text shown below.',
+              Text(
+                context.tr(
+                  'Edit or remove anything you do not want to include. Nothing is sent automatically. Saving and sharing use exactly the text shown below.',
+                ),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -148,35 +151,37 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                   smartQuotesType: SmartQuotesType.disabled,
                   enableIMEPersonalizedLearning: false,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: 'Reviewed JSON report',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Reviewed JSON report'),
                     border: OutlineInputBorder(),
                   ),
                 ),
               ),
               const SizedBox(height: 8),
               if (!valid)
-                const Text(
-                  'Use a valid JSON object of at most 64 KiB to export.',
+                Text(
+                  context.tr(
+                    'Use a valid JSON object of at most 64 KiB to export.',
+                  ),
                 ),
               Wrap(
                 spacing: 8,
                 children: [
                   TextButton(
                     onPressed: controller.busy ? null : text.clear,
-                    child: const Text('Clear report'),
+                    child: Text(context.tr('Clear report')),
                   ),
                   TextButton(
                     onPressed: controller.busy || !valid
                         ? null
                         : () => remove('device'),
-                    child: const Text('Remove device details'),
+                    child: Text(context.tr('Remove device details')),
                   ),
                   TextButton(
                     onPressed: controller.busy || !valid
                         ? null
                         : () => remove('operations'),
-                    child: const Text('Remove operation summaries'),
+                    child: Text(context.tr('Remove operation summaries')),
                   ),
                 ],
               ),
@@ -188,13 +193,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                     onPressed: controller.busy || !valid
                         ? null
                         : () => export(ExportKind.save),
-                    child: const Text('Save reviewed report'),
+                    child: Text(context.tr('Save reviewed report')),
                   ),
                   OutlinedButton(
                     onPressed: controller.busy || !valid
                         ? null
                         : () => export(ExportKind.share),
-                    child: const Text('Share reviewed report'),
+                    child: Text(context.tr('Share reviewed report')),
                   ),
                   if (controller.busy)
                     TextButton(
@@ -210,28 +215,34 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                           }
                         }
                       },
-                      child: const Text('Cancel report action'),
+                      child: Text(context.tr('Cancel report action')),
                     ),
                 ],
               ),
               const SizedBox(height: 12),
-              Text(status),
-              for (final warning in controller.store.warnings) Text(warning),
+              Text(context.trComposed(status)),
+              for (final warning in controller.store.warnings)
+                Text(context.trComposed(warning)),
               if (controller.records.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Semantics(
                   identifier:
                       'latest-diagnostic-${controller.records.first.id}',
-                  child: const Text('Reviewed reports kept in the app'),
+                  child: Text(context.tr('Reviewed reports kept in the app')),
                 ),
                 for (final record in controller.records.take(10))
                   ListTile(
                     title: Text(
-                      'Report ${record.kind.name} · ${record.state.name}',
+                      context.tr('Report {0} · {1}', [
+                        context.tr(record.kind.name),
+                        context.tr(record.state.name),
+                      ]),
                     ),
                     subtitle: record.cleanupPending
-                        ? const Text(
-                            'A destination copy may remain. Check it before saving again.',
+                        ? Text(
+                            context.tr(
+                              'A destination copy may remain. Check it before saving again.',
+                            ),
                           )
                         : null,
                     trailing: record.kind == ExportKind.save
@@ -242,7 +253,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                               onPressed: controller.busy
                                   ? null
                                   : () => check(record),
-                              child: const Text('Check saved report'),
+                              child: Text(context.tr('Check saved report')),
                             ),
                           )
                         : null,

@@ -1,12 +1,18 @@
 import '../../jobs/job_record.dart';
+import '../../l10n/app_strings.dart';
 
-String jobLabel(JobRecord job) => job.request.operation == JobOperation.audio
-    ? 'Audio conversion · ${job.request.audioTarget!.extension.toUpperCase()}'
+String jobLabel(JobRecord job, [AppStrings strings = const AppStrings({})]) =>
+    job.request.operation == JobOperation.audio
+    ? strings.message('Audio conversion · {0}', [
+        job.request.audioTarget!.extension.toUpperCase(),
+      ])
     : job.request.videoSettings?.targetBytes != null
-    ? 'Target-size compression'
+    ? strings.message('Target-size compression')
     : job.compressionPreset != null
-    ? 'Video compression · ${job.compressionPreset!.label}'
-    : 'Video conversion';
+    ? strings.message('Video compression · {0}', [
+        strings.message(job.compressionPreset!.label),
+      ])
+    : strings.message('Video conversion');
 
 String jobStage(JobState state) => switch (state) {
   JobState.ready => 'Ready to start',

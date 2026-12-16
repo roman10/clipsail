@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/features/configure/media_edit_controls.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
+import 'package:video_converter/features/configure/trim_timeline.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/media/media_engine.dart';
 
@@ -237,13 +238,13 @@ void main() {
       expect(find.text('No sound'), findsNothing);
       expect(
         tester
-            .widget<OutlinedButton>(find.byKey(const ValueKey('trim-start')))
+            .widget<TextButton>(find.byKey(const ValueKey('trim-start')))
             .onPressed,
         isNull,
       );
       expect(
         tester
-            .widget<RangeSlider>(find.byKey(const ValueKey('trim-range')))
+            .widget<TrimStrip>(find.byKey(const ValueKey('trim-range')))
             .onChanged,
         isNull,
       );

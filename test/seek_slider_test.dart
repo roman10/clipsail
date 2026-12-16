@@ -20,19 +20,92 @@ void main() {
     (_) {},
   );
 
+  test('current native view revision maps exact microseconds; stale, foreign and malformed events refuse', () async {
+    final updates = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      updates.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final positions = <int>[];
+    final binding = SeekSliderPlatformBinding(
+      viewId: 41,
+      semanticId: 'input-a.seek',
+      onChanged: positions.add,
+    );
+    addTearDown(binding.dispose);
+    binding.update(
+      positionUs: 0,
+      durationUs: 3000000,
+      enabled: true,
+      revision: 0,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(updates.single.method, 'update');
+    expect(updates.single.arguments, {
+      'semanticId': 'input-a.seek',
+      'positionUs': 0,
+      'durationUs': 3000000,
+      'enabled': true,
+      'revision': 0,
+    });
+    await event({
+      'semanticId': 'input-a.seek',
+      'positionUs': 750000,
+      'revision': 0,
+    });
+    expect(positions, [750000]);
+    binding.update(
+      positionUs: 750000,
+      durationUs: 3000000,
+      enabled: true,
+      revision: 1,
+    );
+    for (final bad in <Object?>[
+      {'semanticId': 'input-a.seek', 'positionUs': 1500000, 'revision': 0},
+      {'semanticId': 'input-b.seek', 'positionUs': 1500000, 'revision': 1},
+      {'semanticId': 'input-a.seek', 'positionUs': -1, 'revision': 1},
+      {'semanticId': 'input-a.seek', 'positionUs': 3000001, 'revision': 1},
+      {'semanticId': 'input-a.seek', 'positionUs': 1.0, 'revision': 1},
+      {'semanticId': 'input-a.seek', 'positionUs': 1, 'revision': true},
+      {
+        'semanticId': 'input-a.seek',
+        'positionUs': 1,
+        'revision': 1,
+        'extra': true,
+      },
+      null,
+    ]) {
+      await event(bad);
+    }
+    await event({
+      'semanticId': 'input-a.seek',
+      'positionUs': 1500000,
+      'revision': 1,
+    }, method: 'other');
+    await event({
+      'semanticId': 'input-a.seek',
+      'positionUs': 1500000,
+      'revision': 1,
+    }, target: const MethodChannel('app.clipsail/native_seek_slider/42'));
+    expect(positions, [750000]);
+    await event({
+      'semanticId': 'input-a.seek',
+      'positionUs': 2250000,
+      'revision': 1,
+    });
+    expect(positions, [750000, 2250000]);
+  });
+
   test(
-    'current native view revision maps exact microseconds; stale, foreign and malformed events refuse',
+    'the reply says whether a release was taken or must be offered again',
     () async {
-      final updates = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        updates.add(call);
-        return null;
-      });
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final positions = <int>[];
       final binding = SeekSliderPlatformBinding(
         viewId: 41,
-        semanticId: 'input-a.seek',
+        semanticId: 'seek',
         onChanged: positions.add,
       );
       addTearDown(binding.dispose);
@@ -40,63 +113,28 @@ void main() {
         positionUs: 0,
         durationUs: 3000000,
         enabled: true,
-        revision: 0,
+        revision: 4,
       );
-      await Future<void>.delayed(Duration.zero);
-      expect(updates.single.method, 'update');
-      expect(updates.single.arguments, {
-        'semanticId': 'input-a.seek',
-        'positionUs': 0,
-        'durationUs': 3000000,
-        'enabled': true,
-        'revision': 0,
-      });
-      await event({
-        'semanticId': 'input-a.seek',
-        'positionUs': 750000,
-        'revision': 0,
-      });
-      expect(positions, [750000]);
-      binding.update(
-        positionUs: 750000,
-        durationUs: 3000000,
-        enabled: true,
-        revision: 1,
-      );
-      for (final bad in <Object?>[
-        {'semanticId': 'input-a.seek', 'positionUs': 1500000, 'revision': 0},
-        {'semanticId': 'input-b.seek', 'positionUs': 1500000, 'revision': 1},
-        {'semanticId': 'input-a.seek', 'positionUs': -1, 'revision': 1},
-        {'semanticId': 'input-a.seek', 'positionUs': 3000001, 'revision': 1},
-        {'semanticId': 'input-a.seek', 'positionUs': 1.0, 'revision': 1},
-        {'semanticId': 'input-a.seek', 'positionUs': 1, 'revision': true},
-        {
-          'semanticId': 'input-a.seek',
-          'positionUs': 1,
-          'revision': 1,
-          'extra': true,
-        },
-        null,
-      ]) {
-        await event(bad);
+      Future<Object?> offer(int revision) async {
+        Object? reply;
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(
+            MethodCall('onChanged', {
+              'semanticId': 'seek',
+              'positionUs': 300000,
+              'revision': revision,
+            }),
+          ),
+          (data) => reply = channel.codec.decodeEnvelope(data!),
+        );
+        return reply;
       }
-      await event({
-        'semanticId': 'input-a.seek',
-        'positionUs': 1500000,
-        'revision': 1,
-      }, method: 'other');
-      await event({
-        'semanticId': 'input-a.seek',
-        'positionUs': 1500000,
-        'revision': 1,
-      }, target: const MethodChannel('app.clipsail/native_seek_slider/42'));
-      expect(positions, [750000]);
-      await event({
-        'semanticId': 'input-a.seek',
-        'positionUs': 2250000,
-        'revision': 1,
-      });
-      expect(positions, [750000, 2250000]);
+
+      expect(await offer(3), isFalse);
+      expect(positions, isEmpty);
+      expect(await offer(4), isTrue);
+      expect(positions, [300000]);
     },
   );
 

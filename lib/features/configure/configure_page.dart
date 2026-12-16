@@ -14,7 +14,9 @@ import '../../media/media_engine.dart';
 import '../../shared/widgets/page_content.dart';
 import 'compression_choices.dart';
 import 'conversion_plan.dart';
+import 'discard_changes.dart';
 import 'setup_bar.dart';
+import 'start_reason.dart';
 import 'source_summary_card.dart';
 import 'setup_section.dart';
 import 'output_changes.dart';
@@ -28,6 +30,26 @@ import '../../profiles/preset_resolver.dart';
 import '../../app/feature_policy.dart';
 import '../../jobs/job_record.dart';
 import '../commerce/pro_entry.dart';
+import '../../l10n/app_strings.dart';
+
+/// The first Output row: source container and codec → MP4 · H.264.
+/// Unknown source parts are omitted.
+String outputSummaryTitle(SelectedSource source) {
+  final name = source.input.displayName ?? source.input.file.path;
+  final dot = name.lastIndexOf('.');
+  final container = dot > 0 && dot < name.length - 1 && name.length - dot <= 6
+      ? name.substring(dot + 1).toUpperCase()
+      : '';
+  final codec = switch (source.media.video?.codec.toLowerCase()) {
+    null || '' || 'unknown' => '',
+    'h264' => 'H.264',
+    'hevc' || 'h265' => 'HEVC',
+    'mpeg4' => 'MPEG-4',
+    final other => other.toUpperCase(),
+  };
+  final from = [container, codec].where((part) => part.isNotEmpty).join(' · ');
+  return from.isEmpty ? 'MP4 · H.264' : '$from → MP4 · H.264';
+}
 
 class ConfigurePage extends StatefulWidget {
   const ConfigurePage({
@@ -54,7 +76,13 @@ class _ConfigurePageState extends State<ConfigurePage> {
   JobRequest? _configuredRequest;
   CompressionPreset? _configuredQuality;
   bool _starting = false;
+  bool _confirmingDiscard = false;
+  bool _discarding = false;
   String? _error;
+  // Defaults the page opened with (a reviewed preset seed is not an edit).
+  late CompressionPreset _baselinePreset;
+  MediaEdits _baselineEdits = const MediaEdits();
+  JobRequest? _baselineRequest;
 
   @override
   void initState() {
@@ -67,7 +95,39 @@ class _ConfigurePageState extends State<ConfigurePage> {
         _applyPreset(applied);
       }
     }
+    _baselinePreset = _preset;
+    _baselineEdits = _edits;
+    _baselineRequest = _configuredRequest;
     _capabilities = _loadCapabilities();
+  }
+
+  /// Unsaved edits: trim, rotate, flip or mute differing from the opening
+  /// defaults, a different quality, or an applied/advanced settings request.
+  bool get _hasChanges =>
+      _edits != _baselineEdits ||
+      (widget.compression && _preset != _baselinePreset) ||
+      !identical(_configuredRequest, _baselineRequest);
+
+  bool get _needsDiscardConfirmation =>
+      _hasChanges && !_starting && !_discarding;
+
+  Future<void> _confirmDiscard() async {
+    if (_confirmingDiscard ||
+        !mounted ||
+        _starting ||
+        widget.session.isBusy ||
+        widget.session.isConverting) {
+      return;
+    }
+    _confirmingDiscard = true;
+    try {
+      final discard = await confirmDiscardSetupChanges(context);
+      if (!discard || !mounted) return;
+      setState(() => _discarding = true);
+      Navigator.of(context).pop();
+    } finally {
+      _confirmingDiscard = false;
+    }
   }
 
   Future<EngineInfo> _loadCapabilities() async {
@@ -96,6 +156,9 @@ class _ConfigurePageState extends State<ConfigurePage> {
       _appliedPreset = null;
       _configuredRequest = null;
       _configuredQuality = null;
+      _baselineEdits = const MediaEdits();
+      _baselineRequest = null;
+      _baselinePreset = _preset;
     }
     final encoder = Platform.isAndroid
         ? VideoEncoder.mediaCodec
@@ -161,7 +224,7 @@ class _ConfigurePageState extends State<ConfigurePage> {
         setState(
           () => _error = error is MediaFailure
               ? error.message
-              : 'Compression preview is unavailable.',
+              : 'The sample comparison could not open. Try again.',
         );
       }
     }
@@ -210,7 +273,7 @@ class _ConfigurePageState extends State<ConfigurePage> {
     });
   }
 
-  Future<void> _presets(ConversionPlan reviewed, {bool save = false}) async {
+  Future<void> _presets(ConversionPlan reviewed) async {
     if (_starting || widget.session.isBusy || !_matchesChoice(reviewed)) return;
     final applied = await showPresetManager(
       context,
@@ -218,7 +281,6 @@ class _ConfigurePageState extends State<ConfigurePage> {
       reviewedRequest: reviewed.request,
       reviewedSource: reviewed.source,
       quality: reviewed.compressionPreset,
-      save: save,
     );
     if (!mounted ||
         applied == null ||
@@ -336,9 +398,12 @@ class _ConfigurePageState extends State<ConfigurePage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.session,
     builder: (context, _) => ReviewPopScope(
-      canPop: () => !(isReviewSheet(context)
-          ? widget.session.isBusy
-          : widget.session.isConverting),
+      canPop: () =>
+          !(isReviewSheet(context)
+              ? widget.session.isBusy
+              : widget.session.isConverting) &&
+          !_needsDiscardConfirmation,
+      onBlocked: _confirmDiscard,
       child: Scaffold(
         appBar: AppBar(
           leadingWidth: isReviewSheet(context) ? 80 : null,
@@ -347,21 +412,32 @@ class _ConfigurePageState extends State<ConfigurePage> {
                   onPressed: widget.session.isBusy
                       ? null
                       : () => Navigator.maybePop(context),
-                  child: const Text('Cancel'),
+                  // Shrinks rather than clips at large text or in long translations.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      context.tr('Cancel'),
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
                 )
               : null,
-          title: Text(widget.compression ? 'Make smaller' : 'Convert to MP4')
-              .nativeUiId(NativeUiIds.configureRoute),
+          title: Text(
+            widget.compression
+                ? context.tr('Make smaller')
+                : context.tr('Convert to MP4'),
+          ).nativeUiId(NativeUiIds.configureRoute),
         ),
         body: SafeArea(
           child: FutureBuilder<EngineInfo>(
             future: _capabilities,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
-                return const PageContent(
+                return PageContent(
                   children: [
                     LinearProgressIndicator(
-                      semanticsLabel: 'Checking output choices',
+                      semanticsLabel: context.tr('Checking output choices'),
                     ),
                   ],
                 );
@@ -375,315 +451,310 @@ class _ConfigurePageState extends State<ConfigurePage> {
                   error = failure;
                 }
               }
-              final source = plan?.source ?? widget.session.source;
-              return Scaffold(
-                bottomNavigationBar: plan == null
-                    ? null
-                    : SetupBar(
-                        actionIdentifier: NativeUiIds.input(
-                          plan.source.input.attempt,
-                          'start',
-                        ),
-                        label: _starting
-                            ? 'Starting…'
-                            : widget.compression
-                            ? 'Make smaller'
-                            : 'Convert to MP4',
-                        summary: estimateSummary(
-                          estimated: plan.estimatedBytes,
-                          original: plan.source.input.bytes,
-                        ),
-                        onPressed:
-                            _starting ||
-                                widget.session.isBusy ||
-                                !_matchesChoice(plan)
-                            ? null
-                            : () => _start(plan!),
-                      ),
-                body: PageContent(
+              if (plan == null) {
+                return PageContent(
                   children: [
-                    if (error != null)
-                      PageHeading(
-                        'This file needs another choice.',
-                        style: Theme.of(context).textTheme.headlineSmall,
+                    PageHeading(
+                      context.tr('This file needs another choice.'),
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    Text(
+                      error is MediaFailure
+                          ? error.message
+                          : context.tr(
+                              'The conversion plan could not be prepared. Try again.',
+                            ),
+                    ),
+                    const SizedBox(height: 20),
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(context.tr('Choose another file')),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _capabilities = _loadCapabilities()),
+                      child: Text(context.tr('Check again')),
+                    ),
+                    if (_error != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(context.trComposed(_error!)),
                       ),
-                    if (error == null) ...[
-                      MediaPreview(
-                        session: widget.session,
-                        source: source!,
-                        edits: _edits,
-                        enabled: !_starting && !widget.session.isBusy,
-                      ),
-                      const SizedBox(height: 8),
-                      SourceSummaryCard(
-                        source: source,
-                        fallbackName: 'Selected video',
-                        compact: true,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        widget.compression
-                            ? 'Make room for more.'
-                            : 'Ready to convert.',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 16),
-                      MediaEditControls(
-                        inputAttempt: source.input.attempt,
-                        duration: source.media.duration,
-                        value: _edits,
-                        hasAudio: source.media.hasAudio,
-                        showMute: !usesCupertino(context),
-                        onChanged: _starting || widget.session.isBusy
-                            ? null
-                            : (edits) => _changeEdits(edits, source),
-                      ),
-                      const SizedBox(height: 24),
-                      if (widget.compression) ...[
-                        if (_configuredRequest != null &&
-                            _configuredQuality == null)
-                          const Text(
+                  ],
+                );
+              }
+              final source = plan.source;
+              final disabled = _starting || widget.session.isBusy;
+              final features = widget.session.features;
+              final hasCommerce = widget.session.commerce != null;
+              final mayGrow =
+                  widget.compression &&
+                  plan.estimatedBytes >= source.input.bytes;
+              final sampleAllowed =
+                  widget.compression &&
+                  features.allows(AppFeature.compressionPreview);
+              final advancedAllowed = features.allows(AppFeature.advancedVideo);
+              final presetsAllowed = features.allows(AppFeature.savedPresets);
+              final presetsId = NativeUiIds.input(
+                source.input.attempt,
+                'presets',
+              );
+              final reviewPro = disabled || !_matchesChoice(plan)
+                  ? null
+                  : () => _reviewPro(plan!);
+              final notices = OutputChanges(
+                source: source.media.video!,
+                output: plan.video,
+                sourcePreview: true,
+                leading: [
+                  if (mayGrow)
+                    context.tr(
+                      'This video is already compact. This choice may make a larger file. Keep your original if you do not need a new copy.',
+                    ),
+                ],
+              );
+              final output = SetupSection(
+                title: context.tr('Output'),
+                children: [
+                  OutputSummaryRow(
+                    title: outputSummaryTitle(source),
+                    detail: [
+                      '${plan.video.width} × ${plan.video.height}',
+                      context.tr('up to {0} fps', [plan.video.frameRate]),
+                      if (!usesCupertino(context))
+                        source.media.hasAudio && !_edits.mute
+                            ? context.tr('Original sound')
+                            : context.tr('No audio track'),
+                    ].join(' · '),
+                  ),
+                  if (usesCupertino(context))
+                    SetupSoundRow(
+                      value: source.media.hasAudio && !_edits.mute,
+                      hasAudio: source.media.hasAudio,
+                      onChanged: disabled || !source.media.hasAudio
+                          ? null
+                          : (sound) => _changeEdits(
+                              MediaEdits(
+                                trimStart: _edits.trimStart,
+                                trimEnd: _edits.trimEnd,
+                                quarterTurns: _edits.quarterTurns,
+                                flipHorizontal: _edits.flipHorizontal,
+                                flipVertical: _edits.flipVertical,
+                                mute: !sound,
+                              ),
+                              source,
+                            ),
+                    ),
+                  SetupValueRow(
+                    label: context.tr('Duration'),
+                    // m:ss like the trim strip; sub-second only below 1 s.
+                    value: _outputDurationLabel(
+                      _edits.outputDuration(source.media.duration),
+                      context.numbers,
+                    ),
+                  ),
+                ],
+              );
+              final optionRows = [
+                if (advancedAllowed)
+                  SetupActionRow(
+                    label: context.tr('Advanced video'),
+                    description: context.tr(
+                      'Resolution, frame rate and bitrate',
+                    ),
+                    icon: Icons.tune,
+                    onPressed: disabled ? null : () => _advanced(plan!),
+                  )
+                else if (hasCommerce)
+                  SetupActionRow(
+                    label: context.tr('Advanced video'),
+                    description: context.tr(
+                      'Resolution, frame rate and bitrate',
+                    ),
+                    icon: Icons.tune,
+                    pro: true,
+                    onPressed: reviewPro,
+                  ),
+                if (presetsAllowed)
+                  SetupActionRow(
+                    label: context.tr('Presets'),
+                    description: context.tr('Use or save settings'),
+                    icon: Icons.bookmark_outline,
+                    identifier: presetsId,
+                    onPressed: disabled ? null : () => _presets(plan!),
+                  )
+                else if (hasCommerce)
+                  SetupActionRow(
+                    label: context.tr('Presets'),
+                    description: context.tr('Use or save settings'),
+                    icon: Icons.bookmark_outline,
+                    identifier: presetsId,
+                    pro: true,
+                    onPressed: reviewPro,
+                  ),
+              ];
+              final edits = [
+                PageHeading(
+                  context.tr('Edit'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                MediaEditControls(
+                  inputAttempt: source.input.attempt,
+                  duration: source.media.duration,
+                  value: _edits,
+                  hasAudio: source.media.hasAudio,
+                  showMute: !usesCupertino(context),
+                  showTrim: false,
+                  onChanged: disabled
+                      ? null
+                      : (edits) => _changeEdits(edits, source),
+                ),
+                const SizedBox(height: 24),
+              ];
+              return Scaffold(
+                bottomNavigationBar: SetupBar(
+                  actionIdentifier: NativeUiIds.input(
+                    source.input.attempt,
+                    'start',
+                  ),
+                  label: _starting
+                      ? context.tr('Starting…')
+                      : widget.compression
+                      ? context.tr('Make smaller')
+                      : context.tr('Convert to MP4'),
+                  originalBytes: source.input.bytes,
+                  estimatedBytes: plan.estimatedBytes,
+                  estimatedMaxBytes: plan.estimatedMaxBytes,
+                  detail: mayGrow
+                      ? context.tr('May not get smaller · estimate')
+                      : null,
+                  onPressed: disabled || !_matchesChoice(plan)
+                      ? null
+                      : () => _start(plan!),
+                  disabledReason: startDisabledReason(
+                    context,
+                    widget.session,
+                    starting: _starting,
+                  ),
+                  disabledReasonIdentifier: NativeUiIds.input(
+                    source.input.attempt,
+                    'start-reason',
+                  ),
+                ),
+                body: PageContent.media(
+                  keepPrimaryVisible: true,
+                  primary: [
+                    MediaPreview(
+                      session: widget.session,
+                      source: source,
+                      edits: _edits,
+                      enabled: !disabled,
+                      showTrim: true,
+                      inputAttempt: source.input.attempt,
+                      onEditsChanged: disabled
+                          ? null
+                          : (edits) => _changeEdits(edits, source),
+                    ),
+                    const SizedBox(height: 8),
+                    SourceSummaryCard(
+                      source: source,
+                      fallbackName: context.tr('Selected video'),
+                      compact: true,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  secondary: [
+                    if (widget.compression) ...[
+                      if (_configuredRequest != null &&
+                          _configuredQuality == null)
+                        Text(
+                          context.tr(
                             'Custom settings are active. Choose a quality to replace them.',
                           ),
-                        _choices({
-                          for (final quality in CompressionPreset.values)
-                            quality: ConversionPlan.compress(
-                              source: source,
-                              capabilities: snapshot.data!,
-                              encoder: Platform.isAndroid
-                                  ? VideoEncoder.mediaCodec
-                                  : VideoEncoder.videoToolbox,
-                              preset: quality,
-                              edits: _edits,
-                            ).estimatedBytes,
-                        }, source),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Choose what matters: a smaller file or more detail.',
                         ),
-                        const SizedBox(height: 24),
-                      ],
-                    ],
-                    if (error != null) ...[
-                      Text(
-                        error is MediaFailure ? error.message : 'The conversion plan could not be prepared. Try again.',
-                      ),
-                      const SizedBox(height: 20),
-                      OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Choose another file'),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => _capabilities = _loadCapabilities()),
-                        child: const Text('Check again'),
-                      ),
-                    ],
-                    if (plan != null) ...[
-                      SetupSection(
-                        title: 'Output',
-                        children: [
-                          SetupValueRow(
-                            label: 'Format',
-                            value:
-                                'MP4 · ${plan.video.width} × ${plan.video.height} · up to ${plan.video.frameRate} fps',
-                          ),
-                          if (usesCupertino(context))
-                            SetupSoundRow(
-                              value: source!.media.hasAudio && !_edits.mute,
-                              hasAudio: source.media.hasAudio,
-                              onChanged:
-                                  _starting ||
-                                      widget.session.isBusy ||
-                                      !source.media.hasAudio
-                                  ? null
-                                  : (sound) => _changeEdits(
-                                      MediaEdits(
-                                        trimStart: _edits.trimStart,
-                                        trimEnd: _edits.trimEnd,
-                                        quarterTurns: _edits.quarterTurns,
-                                        flipHorizontal: _edits.flipHorizontal,
-                                        flipVertical: _edits.flipVertical,
-                                        mute: !sound,
-                                      ),
-                                      source,
-                                    ),
-                            )
-                          else
-                            SetupValueRow(
-                              label: 'Sound',
-                              value: plan.source.media.hasAudio && !_edits.mute
-                                  ? 'Original sound'
-                                  : 'No audio track',
-                            ),
-                          SetupValueRow(
-                            label: 'Duration',
-                            value: editTime(
-                              _edits.outputDuration(plan.source.media.duration),
-                            ),
-                          ),
-                        ],
-                      ),
-                      OutputChanges(
-                        source: plan.source.media.video!,
-                        output: plan.video,
-                        sourcePreview: true,
-                      ),
-                      const SizedBox(height: 24),
-                      if (_appliedPreset != null &&
-                          widget.session.features.allows(
-                            AppFeature.savedPresets,
-                          ))
-                        Text('Preset: ${_appliedPreset!.preset.name}'),
-                      if (widget.session.features.allows(
-                            AppFeature.advancedVideo,
-                          ) ||
-                          widget.session.features.allows(
-                            AppFeature.savedPresets,
-                          ) ||
-                          widget.compression &&
-                              widget.session.features.allows(
-                                AppFeature.compressionPreview,
-                              ) ||
-                          widget.session.commerce != null) ...[
-                        SetupSection(
-                          title: 'Options',
-                          children: [
-                            if (widget.session.features.allows(
-                              AppFeature.advancedVideo,
-                            ))
-                              SetupActionRow(
-                                label: 'Advanced video',
-                                description:
-                                    'Resolution, frame rate and bitrate',
-                                icon: Icons.tune,
-                                onPressed: _starting || widget.session.isBusy
-                                    ? null
-                                    : () => _advanced(plan!),
-                              ),
-                            if (widget.session.features.allows(
-                              AppFeature.savedPresets,
-                            )) ...[
-                              SetupActionRow(
-                                label: 'Use preset',
-                                description:
-                                    'Review saved settings for this file',
-                                icon: Icons.bookmark_outline,
-                                onPressed: _starting || widget.session.isBusy
-                                    ? null
-                                    : () => _presets(plan!),
-                              ),
-                              SetupActionRow(
-                                label: 'Save as preset',
-                                description: 'Reuse these settings next time',
-                                icon: Icons.bookmark_add_outlined,
-                                onPressed: _starting || widget.session.isBusy
-                                    ? null
-                                    : () => _presets(plan!, save: true),
-                              ),
-                            ],
-                            if (widget.compression &&
-                                widget.session.features.allows(
-                                  AppFeature.compressionPreview,
-                                ))
-                              SetupActionRow(
-                                label: 'Preview compression',
-                                description:
-                                    'Compare a temporary sample before Start',
-                                icon: Icons.compare,
-                                onPressed:
-                                    _starting ||
-                                        widget.session.isBusy ||
-                                        !_matchesChoice(plan)
-                                    ? null
-                                    : () => _previewSample(plan!),
+                      _choices({
+                        for (final quality in CompressionPreset.values)
+                          quality: ConversionPlan.compress(
+                            source: source,
+                            capabilities: snapshot.data!,
+                            encoder: Platform.isAndroid
+                                ? VideoEncoder.mediaCodec
+                                : VideoEncoder.videoToolbox,
+                            preset: quality,
+                            edits: _edits,
+                          ).estimatedBytes,
+                      }, source),
+                      if (sampleAllowed || hasCommerce)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child:
+                              TextButton.icon(
+                                onPressed: sampleAllowed
+                                    ? (disabled || !_matchesChoice(plan)
+                                          ? null
+                                          : () => _previewSample(plan!))
+                                    : reviewPro,
+                                icon: const Icon(Icons.compare),
+                                label: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(context.tr('Compare a sample')),
+                                    if (!sampleAllowed) const ProBadge(),
+                                  ],
+                                ),
                               ).nativeUiId(
                                 NativeUiIds.input(
-                                  source?.input.attempt,
+                                  source.input.attempt,
                                   'sample-open',
                                 ),
                               ),
-                            if (widget.session.commerce != null) ...[
-                              if (!widget.session.features.allows(
-                                AppFeature.advancedVideo,
-                              ))
-                                SetupActionRow(
-                                  label: 'Advanced video · Pro',
-                                  description: 'Review plans for resolution, frame rate and bitrate controls',
-                                  icon: Icons.lock_outline,
-                                  onPressed:
-                                      _starting ||
-                                          widget.session.isBusy ||
-                                          !_matchesChoice(plan)
-                                      ? null
-                                      : () => _reviewPro(plan!),
-                                ),
-                              if (!widget.session.features.allows(
-                                AppFeature.savedPresets,
-                              )) ...[
-                                SetupActionRow(
-                                  label: 'Use preset · Pro',
-                                  description:
-                                      'Review plans to reuse saved settings',
-                                  icon: Icons.lock_outline,
-                                  onPressed:
-                                      _starting ||
-                                          widget.session.isBusy ||
-                                          !_matchesChoice(plan)
-                                      ? null
-                                      : () => _reviewPro(plan!),
-                                ),
-                                SetupActionRow(
-                                  label: 'Save as preset · Pro',
-                                  description: 'Review plans to save these settings for next time',
-                                  icon: Icons.lock_outline,
-                                  onPressed:
-                                      _starting ||
-                                          widget.session.isBusy ||
-                                          !_matchesChoice(plan)
-                                      ? null
-                                      : () => _reviewPro(plan!),
-                                ),
-                              ],
-                              if (widget.compression &&
-                                  !widget.session.features.allows(
-                                    AppFeature.compressionPreview,
-                                  ))
-                                SetupActionRow(
-                                  label: 'Preview compression · Pro',
-                                  description: 'Review plans to compare a temporary sample before Start',
-                                  icon: Icons.lock_outline,
-                                  onPressed:
-                                      _starting ||
-                                          widget.session.isBusy ||
-                                          !_matchesChoice(plan)
-                                      ? null
-                                      : () => _reviewPro(plan!),
-                                ),
-                            ],
-                          ],
                         ),
-                        const SizedBox(height: 16),
-                      ],
-                      if (widget.compression &&
-                          plan.estimatedBytes >= plan.source.input.bytes)
-                        const Text(
-                          'This video is already compact. This choice may make a larger file. Keep your original if you do not need a new copy.',
-                        ),
-                      const Text(
-                        'This is an estimate. The actual file may be larger or smaller.',
+                      notices,
+                      const SizedBox(height: 24),
+                      ...edits,
+                      output,
+                    ] else ...[
+                      output,
+                      notices,
+                      const SizedBox(height: 24),
+                      ...edits,
+                    ],
+                    const SizedBox(height: 24),
+                    if (_appliedPreset != null && presetsAllowed) ...[
+                      Text(
+                        context.tr('Preset: {0}', [
+                          _appliedPreset!.preset.displayName(
+                            AppStrings.of(context),
+                          ),
+                        ]),
                       ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Your verified result will be kept in this app. Save a copy or share it when it’s ready. Your original is unchanged.',
+                      const SizedBox(height: 8),
+                    ],
+                    if (optionRows.isNotEmpty) ...[
+                      SetupSection(
+                        title: context.tr('Options'),
+                        children: optionRows,
                       ),
-                      if (!plan.matches(widget.session.source))
-                        const Text(
+                      const SizedBox(height: 16),
+                    ],
+                    SetupFootnote(
+                      context.tr(
+                        'Your original stays unchanged. The result is kept in the app until you save or share it.',
+                      ),
+                    ),
+                    if (!plan.matches(widget.session.source))
+                      Text(
+                        context.tr(
                           'The selected file changed. Go back to review the new file.',
                         ),
-                    ],
+                      ),
                     if (_error != null)
-                      Semantics(liveRegion: true, child: Text(_error!)),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(context.trComposed(_error!)),
+                      ),
                   ],
                 ),
               );
@@ -694,3 +765,8 @@ class _ConfigurePageState extends State<ConfigurePage> {
     ),
   );
 }
+
+String _outputDurationLabel(Duration value, NumberStyle numbers) =>
+    value < const Duration(seconds: 1)
+    ? editTime(value, numbers)
+    : shortTime(value);

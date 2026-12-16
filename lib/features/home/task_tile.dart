@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/conversion_task.dart';
 import '../../shared/adaptive.dart';
 import '../../shared/native_ui_ids.dart';
+import '../../l10n/app_strings.dart';
 
 /// A row in the first-run task list: icon, label, description and chevron.
 class TaskTile extends StatelessWidget {
@@ -51,9 +52,9 @@ class TaskTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(task.label, style: text.titleMedium),
+                        Text(context.tr(task.label), style: text.titleMedium),
                         Text(
-                          task.description,
+                          context.tr(task.description),
                           style: text.bodyMedium?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),

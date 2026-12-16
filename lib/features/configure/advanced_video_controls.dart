@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../media/media_engine.dart';
+import '../../l10n/app_strings.dart';
 
 /// Qualified output bounds preserve source proportions and never upscale.
 Future<VideoSettings?> showAdvancedVideoSettings(
@@ -52,7 +53,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
   String? _dimension(String? value, int maximum) {
     final number = int.tryParse(value ?? '');
     return number == null || number < 2 || number > maximum || number.isOdd
-        ? 'Use an even number from 2 to $maximum.'
+        ? context.tr('Use an even number from 2 to {0}.', [maximum])
         : null;
   }
 
@@ -61,8 +62,8 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
       if (!_preserveAspect ||
           (_width.text.trim().isEmpty && _height.text.trim().isEmpty)) {
         return _preserveAspect
-            ? 'Enter at least one dimension.'
-            : 'Both dimensions are required for stretching.';
+            ? context.tr('Enter at least one dimension.')
+            : context.tr('Both dimensions are required for stretching.');
       }
       return null;
     }
@@ -70,7 +71,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
     if (error != null) return error;
     final other = int.tryParse(width ? _height.text : _width.text);
     if (other != null && other > 1080 && int.parse(value) > 1080) {
-      return 'At least one dimension must be 1080 px or less.';
+      return context.tr('At least one dimension must be 1080 px or less.');
     }
     return null;
   }
@@ -78,7 +79,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('Advanced video'),
+    title: Text(context.tr('Advanced video')),
     content: Form(
       key: _form,
       child: Column(
@@ -87,7 +88,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Use custom dimensions'),
+            title: Text(context.tr('Use custom dimensions')),
             value: _customDimensions,
             onChanged: (value) => setState(() => _customDimensions = value),
           ),
@@ -96,9 +97,11 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
               key: const ValueKey('video-target-width'),
               controller: _width,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Width (px)',
-                helperText: 'Leave one dimension blank to derive it.',
+              decoration: InputDecoration(
+                labelText: context.tr('Width (px)'),
+                helperText: context.tr(
+                  'Leave one dimension blank to derive it.',
+                ),
                 helperMaxLines: 3,
               ),
               validator: (value) => _targetDimension(value, true),
@@ -108,33 +111,41 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
               key: const ValueKey('video-target-height'),
               controller: _height,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Height (px)'),
+              decoration: InputDecoration(labelText: context.tr('Height (px)')),
               validator: (value) => _targetDimension(value, false),
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Preserve aspect ratio'),
+              title: Text(context.tr('Preserve aspect ratio')),
               value: _preserveAspect,
               onChanged: (value) => setState(() => _preserveAspect = value),
             ),
             Text(
               _preserveAspect
-                  ? 'Fit inside these dimensions, preserving proportions. No upscaling.'
-                  : 'The video will stretch to both exact dimensions. Both must fit the source.',
+                  ? context.tr(
+                      'Fit inside these dimensions, preserving proportions. No upscaling.',
+                    )
+                  : context.tr(
+                      'The video will stretch to both exact dimensions. Both must fit the source.',
+                    ),
             ),
             const SizedBox(height: 16),
           ] else ...[
-            const Text('Custom resolution bounds'),
+            Text(context.tr('Custom resolution bounds')),
             const SizedBox(height: 8),
-            const Text(
-              'Original proportions are preserved. Smaller sources stay at their original size.',
+            Text(
+              context.tr(
+                'Original proportions are preserved. Smaller sources stay at their original size.',
+              ),
             ),
             const SizedBox(height: 16),
             TextFormField(
               key: const ValueKey('video-long-edge'),
               controller: _long,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Long edge (px)'),
+              decoration: InputDecoration(
+                labelText: context.tr('Long edge (px)'),
+              ),
               validator: (value) => _dimension(value, 1920),
             ),
             const SizedBox(height: 16),
@@ -142,12 +153,16 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
               key: const ValueKey('video-short-edge'),
               controller: _short,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Short edge (px)'),
+              decoration: InputDecoration(
+                labelText: context.tr('Short edge (px)'),
+              ),
               validator: (value) {
                 final error = _dimension(value, 1080);
                 if (error != null) return error;
                 return int.parse(value!) > (int.tryParse(_long.text) ?? 0)
-                    ? 'The shorter edge cannot exceed the longer edge.'
+                    ? context.tr(
+                        'The shorter edge cannot exceed the longer edge.',
+                      )
                     : null;
               },
             ),
@@ -156,10 +171,13 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
           DropdownButtonFormField<int>(
             isExpanded: true,
             initialValue: _fps,
-            decoration: const InputDecoration(labelText: 'Frame rate'),
+            decoration: InputDecoration(labelText: context.tr('Frame rate')),
             items: [
               for (final fps in {12, 15, 24, 25, 30, _fps}.toList()..sort())
-                DropdownMenuItem(value: fps, child: Text('$fps fps')),
+                DropdownMenuItem(
+                  value: fps,
+                  child: Text(context.tr('{0} fps', [fps])),
+                ),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _fps = value);
@@ -170,15 +188,17 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
             key: const ValueKey('video-bitrate'),
             controller: _bitrate,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Bitrate (kb/s)',
-              helperText: 'Higher bitrates usually create larger files.',
+            decoration: InputDecoration(
+              labelText: context.tr('Bitrate (kb/s)'),
+              helperText: context.tr(
+                'Higher bitrates usually create larger files.',
+              ),
               helperMaxLines: 3,
             ),
             validator: (value) {
               final bitrate = int.tryParse(value ?? '');
               return bitrate == null || bitrate < 64 || bitrate > 20000
-                  ? 'Choose 64 to 20,000 kb/s.'
+                  ? context.tr('Choose 64 to 20,000 kb/s.')
                   : null;
             },
           ),
@@ -188,7 +208,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.tr('Cancel')),
       ),
       FilledButton(
         onPressed: () {
@@ -212,7 +232,7 @@ class _AdvancedVideoDialogState extends State<_AdvancedVideoDialog> {
             }),
           );
         },
-        child: const Text('Apply video settings'),
+        child: Text(context.tr('Apply video settings')),
       ),
     ],
   );

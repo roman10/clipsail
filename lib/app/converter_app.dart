@@ -1,10 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../branding/app_identity.dart';
 
 import '../features/library/library_page.dart';
 import '../features/queue/shell_queue_page.dart';
+import '../queue/queue_record.dart';
 import '../features/settings/settings_page.dart';
 import '../features/help/help_page.dart';
 import '../features/help/privacy_page.dart';
@@ -16,6 +18,7 @@ import '../features/processing/processing_page.dart';
 import '../features/results/result_page.dart';
 import '../inputs/input_types.dart';
 import '../jobs/job_record.dart';
+import '../l10n/app_language.dart';
 import '../storage/storage_page.dart';
 import '../platform/processing_notification_controls.dart';
 import '../platform/processing_notifications.dart';
@@ -26,25 +29,67 @@ import 'conversion_task.dart';
 import '../shared/adaptive.dart';
 import '../shared/native_ui_ids.dart';
 import '../shared/review_page_route.dart';
+import '../l10n/app_strings.dart';
 
-class ConverterApp extends StatelessWidget {
-  const ConverterApp({super.key, this.loadSession});
+class ConverterApp extends StatefulWidget {
+  const ConverterApp({
+    super.key,
+    this.loadSession,
+    this.initialLanguage,
+    this.saveLanguage,
+  });
+
   final Future<ConverterSession> Function()? loadSession;
+  final AppLanguage? initialLanguage;
+  final Future<void> Function(AppLanguage?)? saveLanguage;
+
+  @override
+  State<ConverterApp> createState() => _ConverterAppState();
+}
+
+class _ConverterAppState extends State<ConverterApp> {
+  late AppLanguage? _language = widget.initialLanguage;
+
+  Future<void> _changeLanguage(AppLanguage? language) async {
+    if (_language == language) return;
+    await widget.saveLanguage?.call(language);
+    if (mounted) setState(() => _language = language);
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: AppIdentity.name,
+    locale: _language?.locale,
+    supportedLocales: AppLanguage.supportedLocales,
+    localeListResolutionCallback: AppLanguage.resolve,
+    localizationsDelegates: const [
+      AppStrings.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+    ],
     debugShowCheckedModeBanner: false,
     builder: (_, child) => LibraryReturnScope(child: child!),
     theme: AppTheme.forBrightness(Brightness.light),
     darkTheme: AppTheme.forBrightness(Brightness.dark),
-    home: ConverterShell(loadSession: loadSession ?? ConverterSession.open),
+    home: ConverterShell(
+      loadSession: widget.loadSession ?? ConverterSession.open,
+      language: _language,
+      onLanguageChanged: _changeLanguage,
+    ),
   );
 }
 
 class ConverterShell extends StatefulWidget {
-  const ConverterShell({super.key, required this.loadSession});
+  const ConverterShell({
+    super.key,
+    required this.loadSession,
+    this.language,
+    this.onLanguageChanged,
+  });
   final Future<ConverterSession> Function() loadSession;
+  final AppLanguage? language;
+  final Future<void> Function(AppLanguage?)? onLanguageChanged;
 
   @override
   State<ConverterShell> createState() => _ConverterShellState();
@@ -155,29 +200,9 @@ class _ConverterShellState extends State<ConverterShell>
     );
   }
 
-  void _openHelp() {
-    // Observe the existing load; opening Help must not trigger a retry or freeze
-    // report readiness at whichever startup state happened to be visible.
-    final ready = _loading;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => FutureBuilder<ConverterSession>(
-          future: ready,
-          builder: (context, snapshot) {
-            final session = snapshot.data ?? _session;
-            return ListenableBuilder(
-              listenable: session ?? const AlwaysStoppedAnimation(0),
-              builder: (context, _) => HelpPage(
-                onSupportReport: session == null || session.isBusy
-                    ? null
-                    : () => openSupportReport(context, session),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+  void _openHelp() =>
+      Navigator.of(context)
+          .push<void>(MaterialPageRoute(builder: (_) => const HelpPage()));
 
   void _openPrivacy() =>
       Navigator.of(context)
@@ -242,10 +267,25 @@ class _ConverterShellState extends State<ConverterShell>
     );
   }
 
+  void _openImportedCopies() {
+    if (_session?.isConverting == true) {
+      _openJob(null);
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) =>
+            SourcePage(loadSession: _loadSession, openImportedCopies: true),
+      ),
+    );
+  }
+
   Widget _settings() => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
+    appBar: AppBar(title: Text(context.tr('Settings'))),
     body: SafeArea(
       child: SettingsPage(
+        language: widget.language,
+        onLanguageChanged: widget.onLanguageChanged,
         onPro: _session?.commerce == null || _session!.isBusy ? null : _openPro,
         showPro: _session?.commerce != null,
         processingNotifications: ProcessingNotificationControls(
@@ -267,12 +307,46 @@ class _ConverterShellState extends State<ConverterShell>
     ),
   );
 
+  static int _attentionCount(ConverterSession? session) {
+    final members = session?.queue.record?.members;
+    if (session == null || members == null) return 0;
+    var count = 0;
+    for (final member in members) {
+      if (!const {
+        QueueMemberState.failed,
+        QueueMemberState.canceled,
+        QueueMemberState.interrupted,
+      }.contains(member.state)) {
+        continue;
+      }
+      final job = session.jobs.retainedRecords
+          .where((j) => j.id == member.jobId)
+          .firstOrNull;
+      if (job != null &&
+          job.state != JobState.completed &&
+          job.state != JobState.deleted) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   @override
   Widget build(BuildContext context) {
     final pending = _session?.pendingWorkCount ?? 0;
+    // Waiting or active work is neutral; red only when a member needs a
+    // decision (failed, canceled or stopped) and its job is still retained and
+    // neither completed nor deleted. With nothing pending, that attention count
+    // is shown instead so failed files are not silently hidden.
+    final attention = _attentionCount(_session);
+    final needsAttention = attention > 0;
+    final badgeCount = pending > 0 ? pending : attention;
+    final badgeColors = Theme.of(context).colorScheme;
     Widget queueIcon(IconData icon) => Badge(
-      isLabelVisible: pending > 0,
-      label: Text('$pending'),
+      isLabelVisible: badgeCount > 0,
+      label: Text('$badgeCount'),
+      backgroundColor: needsAttention ? badgeColors.error : badgeColors.primary,
+      textColor: needsAttention ? badgeColors.onError : badgeColors.onPrimary,
       child: Icon(icon),
     );
     final tabs = [
@@ -285,6 +359,7 @@ class _ConverterShellState extends State<ConverterShell>
         onOpenQueue: () => setState(() => _destination = 1),
         onSelectTask: _selectTask,
         onAddMedia: _addMedia,
+        onOpenImportedCopies: _openImportedCopies,
         onHelp: _openHelp,
       ),
       QueuePage(
@@ -293,6 +368,7 @@ class _ConverterShellState extends State<ConverterShell>
         failed: _sessionFailed,
         onReload: _prepareSession,
         onOpen: _openJob,
+        onShowLibrary: () => setState(() => _destination = 0),
       ),
       _settings(),
     ];
@@ -315,17 +391,17 @@ class _ConverterShellState extends State<ConverterShell>
               inactiveColor: colors.onSurfaceVariant,
               height: 56,
               items: [
-                const BottomNavigationBarItem(
+                BottomNavigationBarItem(
                   icon: Icon(Icons.grid_view_outlined),
-                  label: 'Library',
+                  label: context.tr('Library'),
                 ),
                 BottomNavigationBarItem(
                   icon: queueIcon(Icons.playlist_play),
-                  label: 'Queue',
+                  label: context.tr('Queue'),
                 ),
-                const BottomNavigationBarItem(
+                BottomNavigationBarItem(
                   icon: Icon(Icons.settings_outlined),
-                  label: 'Settings',
+                  label: context.tr('Settings'),
                 ),
               ],
             )
@@ -333,20 +409,20 @@ class _ConverterShellState extends State<ConverterShell>
               selectedIndex: _destination,
               onDestinationSelected: select,
               destinations: [
-                const NavigationDestination(
+                NavigationDestination(
                   icon: Icon(Icons.grid_view_outlined),
                   selectedIcon: Icon(Icons.grid_view_rounded),
-                  label: 'Library',
+                  label: context.tr('Library'),
                 ),
                 NavigationDestination(
                   icon: queueIcon(Icons.playlist_play_outlined),
                   selectedIcon: queueIcon(Icons.playlist_play),
-                  label: 'Queue',
+                  label: context.tr('Queue'),
                 ).nativeUiId(NativeUiIds.queueTab),
-                const NavigationDestination(
+                NavigationDestination(
                   icon: Icon(Icons.settings_outlined),
                   selectedIcon: Icon(Icons.settings),
-                  label: 'Settings',
+                  label: context.tr('Settings'),
                 ),
               ],
             ),

@@ -7,9 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/converter_app.dart';
 import 'package:video_converter/diagnostics/diagnostic_page.dart';
-import 'package:video_converter/diagnostics/diagnostic_report.dart';
+import 'package:video_converter/features/help/contact_support_page.dart';
 import 'package:video_converter/features/help/help_page.dart';
 import 'package:video_converter/features/help/privacy_page.dart';
+import 'package:video_converter/features/settings/open_source_page.dart';
+import 'package:video_converter/features/settings/settings_page.dart';
+import 'package:video_converter/legal/supplemental_licenses.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/platform/file_types.dart';
 import 'package:video_converter/shared/widgets/settings_row.dart';
@@ -50,6 +53,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> tapSetting(WidgetTester tester, String name) async {
+    final row = find.text(name);
+    await tester.scrollUntilVisible(
+      row,
+      160,
+      scrollable: find.descendant(
+        of: find.byType(SettingsPage),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> preview(WidgetTester tester) async {
     await mount(tester);
     await tester.scrollUntilVisible(
@@ -70,7 +89,7 @@ void main() {
   const reviewed = ' \n{ "reviewed": "妈妈", "keep": true }\n';
 
   testWidgets(
-    'Help and Privacy remain available after session failure without report preparation or file actions',
+    'Help topics, contact, and privacy stay available after session failure',
     (tester) async {
       await tester.pumpWidget(
         ConverterApp(
@@ -87,104 +106,118 @@ void main() {
         ),
       );
       expect(support.onTap, isNull);
-      await tester.tap(find.text('Help and support'));
-      await tester.pumpAndSettle();
+      await tapSetting(tester, 'Help topics');
       expect(find.byType(HelpPage), findsOneWidget);
       await tester.tap(find.text('Supported media'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('MP4, MOV, MKV, WebM and AVI'), findsOneWidget);
+      expect(
+        find.textContaining('MP4, MOV, MKV, WebM and AVI'),
+        findsOneWidget,
+      );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Privacy'));
-      await tester.pumpAndSettle();
+      await tapSetting(tester, 'Privacy');
       expect(find.byType(PrivacyPage), findsOneWidget);
       expect(find.textContaining('does not upload your media'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapSetting(tester, 'Contact support');
+      expect(find.byType(ContactSupportPage), findsOneWidget);
+      expect(find.byType(SelectableText), findsOneWidget);
     },
   );
 
   testWidgets(
-    'Help opened during startup enables report creation when the same session load completes',
+    'Settings enables support reports when the existing startup load completes',
     (tester) async {
       final ready = Completer<SessionFixture>();
-      ownedByApp = false;
       await tester.pumpWidget(
         ConverterApp(loadSession: () async => (await ready.future).session),
       );
       await tester.tap(find.text('Settings'));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Help and support'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      final action = find.widgetWithText(FilledButton, 'Create support report');
-      await tester.scrollUntilVisible(
-        action,
-        180,
-        scrollable: find
-            .descendant(
-              of: find.byType(HelpPage),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
+      final action = find.widgetWithText(SettingsRow, 'Create support report');
+      expect(tester.widget<SettingsRow>(action).onTap, isNull);
 
-      expect(tester.widget<FilledButton>(action).onPressed, isNull);
       ownedByApp = true;
       ready.complete(f);
       await drain(
         tester,
-        () => tester.widget<FilledButton>(action).onPressed != null,
+        () => tester.widget<SettingsRow>(action).onTap != null,
       );
-      expect(find.byType(HelpPage), findsOneWidget);
       expect(f.platform.shareCount + f.platform.chooseCount, 0);
     },
   );
 
   testWidgets(
-    'Help shows actual supplied version, publisher and explicit copy-only support contact',
+    'Settings shows the installed version and contact copies the support email',
     (tester) async {
       String? copied;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied = (call.arguments as Map)['text'] as String;
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: HelpPage(
-            loadEnvironment: () async =>
-                const DiagnosticEnvironment('ios', '17.0', '1.2.3', '45'),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Copy support email'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(find.text('Copy support email'));
-      await tester.pumpAndSettle();
+      const media = MethodChannel('video_converter/media_platform');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(media, (call) async {
+        if (call.method != 'diagnosticEnvironment') return null;
+        return {'osVersion': '17.0', 'appVersion': '1.2.3', 'appBuild': '45'};
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(media, null);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      await mount(tester);
+      await tapSetting(tester, 'Contact support');
+      expect(find.byType(ContactSupportPage), findsOneWidget);
       await tester.tap(find.text('Copy support email'));
       await tester.pumpAndSettle();
       expect(copied, 'hello@clipsail.app');
-      await tester.scrollUntilVisible(
-        find.text('Publisher: roman10'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.textContaining('Build 45'), 160);
       expect(find.text('Version 1.2.3 · Build 45'), findsOneWidget);
       expect(f.platform.shareCount, 0);
       expect(f.platform.chooseCount, 0);
+    },
+  );
+
+  testWidgets(
+    'Open source links to the public repo and opens the bundled license viewer',
+    (tester) async {
+      registerSupplementalLicenses();
+      const media = MethodChannel('video_converter/media_platform');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final urls = <String>[];
+      messenger.setMockMethodCallHandler(media, (call) async {
+        if (call.method != 'openProjectLink') return null;
+        urls.add((call.arguments as Map)['url'] as String);
+        return false;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+
+      await mount(tester);
+      await tapSetting(tester, 'Open source');
+      expect(find.byType(OpenSourcePage), findsOneWidget);
+      expect(find.textContaining('Apache License 2.0'), findsOneWidget);
+      expect(urls, isEmpty);
+      await tester.tap(find.text('View source on GitHub'));
+      await tester.pumpAndSettle();
+      const repo = 'https://github.com/roman10/clipsail';
+      expect(urls, [repo]);
+      expect(find.text(repo), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Third-party licenses'));
+      await drain(
+        tester,
+        () => find.text('FFmpegKitNext native libraries').evaluate().isNotEmpty,
+      );
+      expect(find.byType(LicensePage), findsOneWidget);
+      expect(urls, [repo]);
     },
   );
 
@@ -388,7 +421,7 @@ void main() {
   );
 
   testWidgets(
-    'small-phone Help and Privacy keep contact and actions reachable at 200 percent text',
+    'small-phone Settings keeps privacy reachable at 200 percent text',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -396,24 +429,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: HelpPage(
-            loadEnvironment: () async =>
-                const DiagnosticEnvironment('ios', '17.0', '1.0', '1'),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Read privacy details'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(find.text('Read privacy details'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Read privacy details'));
-      await tester.pumpAndSettle();
+      await mount(tester);
+      await tapSetting(tester, 'Privacy');
       await tester.scrollUntilVisible(
         find.text('Contact'),
         180,

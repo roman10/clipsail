@@ -1,8 +1,15 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/converter_session.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/audio_configure_page.dart';
+import 'package:video_converter/features/configure/choice_list.dart';
+import 'package:video_converter/features/configure/media_edit_controls.dart';
+import 'package:video_converter/features/configure/media_preview.dart';
+import 'package:video_converter/features/configure/setup_bar.dart';
+import 'package:video_converter/features/configure/setup_section.dart';
+import 'package:video_converter/features/configure/source_summary_card.dart';
+import 'package:video_converter/shared/widgets/page_heading.dart';
 
 /// Setup's capabilities FutureBuilder creates the player on a later frame.
 /// Its independent strip fallback verifies real private files under app ownership;
@@ -62,4 +69,49 @@ Future<void> revealMediaSetup(
     maxScrolls: 60,
   );
   await tester.ensureVisible(target);
+}
+
+Finder _setupPage() => find.byWidgetPredicate(
+  (widget) => widget is ConfigurePage || widget is AudioConfigurePage,
+);
+
+/// Setup's section titles in order. A tagline heading would appear here.
+List<String> setupHeadings(WidgetTester tester) => [
+  for (final heading in tester.widgetList<PageHeading>(
+    find.descendant(of: _setupPage(), matching: find.byType(PageHeading)),
+  ))
+    heading.text,
+];
+
+/// Built text on a setup page that belongs to no control, section, notice or
+/// footnote: introductions, taglines and disclaimers. Use a tall window so the
+/// lazy list builds everything.
+List<String> looseSetupText(WidgetTester tester) => [
+  for (final element
+      in find
+          .descendant(of: _setupPage(), matching: find.byType(Text))
+          .evaluate())
+    if (!_ownedSetupText(element)) (element.widget as Text).data ?? '',
+];
+
+bool _ownedSetupText(Element element) {
+  var owned = false;
+  element.visitAncestorElements((ancestor) {
+    final widget = ancestor.widget;
+    if (widget is ConfigurePage || widget is AudioConfigurePage) return false;
+    owned =
+        widget is AppBar ||
+        widget is ButtonStyleButton ||
+        widget is ChoiceList ||
+        widget is MediaEditControls ||
+        widget is MediaPreview ||
+        widget is PageHeading ||
+        widget is SetupBar ||
+        widget is SetupFootnote ||
+        widget is SetupNotice ||
+        widget is SetupSection ||
+        widget is SourceSummaryCard;
+    return !owned;
+  });
+  return owned;
 }

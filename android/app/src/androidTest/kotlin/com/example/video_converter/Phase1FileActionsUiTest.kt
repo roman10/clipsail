@@ -69,6 +69,65 @@ class Phase1FileActionsUiTest {
         }
         throw AssertionError("Missing product status: $label")
     }
+    private val taskLabels = mapOf("compress" to "Make smaller", "video" to "Convert to MP4", "audio" to "Extract audio")
+    private fun labelOf(node: UiObject2): String = node.contentDescription ?: node.text ?: ""
+    /**
+     * Opens the Files picker for [task]. First run shows identified task rows (NativeUiIds.homeTask); once any job
+     * is saved the Library has only Add media, and the action chooser takes the task after the pick. Returns true
+     * when the task is still to be chosen after the pick.
+     */
+    private fun beginTask(task: String, files: String): Boolean {
+        val row = device.wait(Until.findObject(By.res("clipsail.home.task.id-$task").enabled(true).clickable(true)), 3_000)
+        if (row != null) {
+            assertTrue("Home task row differs: $task", labelOf(row).startsWith(taskLabels.getValue(task)))
+            row.click(); status("Choose your file.")
+            val title = device.wait(Until.findObject(By.res("clipsail.route.source")), 10_000)
+            assertEquals(taskLabels[task], title?.let { labelOf(it) })
+            action(files).click()
+            return false
+        }
+        action("Add media").click(); action("Files").click()
+        return true
+    }
+    /**
+     * Waits for the Setup route id. Continue is tapped once, only beside the verified file card (a canceled or
+     * earlier selection); the task row once, only on the action chooser. Never taps Start.
+     */
+    private fun reachSetup(task: String, chooser: Boolean) {
+        val setup = if (task == "audio") "clipsail.route.audio-configure" else "clipsail.route.configure"
+        var chose = false; var continued = false
+        repeat(400) {
+            if (device.hasObject(By.res(setup))) return
+            val source = device.findObject(By.res("clipsail.route.source"))
+            if (chooser && !chose && source != null && labelOf(source) == "Choose an action") {
+                chose = true; action(taskLabels.getValue(task)).click()
+            } else if (!continued && device.hasObject(By.descStartsWith("Imported copy verified."))
+                && device.hasObject(By.desc("Continue").clickable(true).enabled(true))) {
+                continued = true; action("Continue").click()
+            }
+            Thread.sleep(300)
+        }
+        throw AssertionError("Setup did not open for $task")
+    }
+    /** The current input's NativeUiIds.input(attempt, action) control. The encoded attempt owner never holds a dot. */
+    private fun inputControl(action: String): UiObject2 {
+        val selector = By.res(java.util.regex.Pattern.compile("clipsail\\.input\\.id-[^.]+\\.${java.util.regex.Pattern.quote(action)}"))
+            .enabled(true).clickable(true)
+        repeat(12) {
+            val nodes = device.findObjects(selector)
+            assertTrue("Ambiguous input control: $action", nodes.size < 2)
+            if (nodes.size == 1) return nodes.single()
+            device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .5f)
+            device.waitForIdle(300)
+        }
+        throw AssertionError("Missing input control: $action")
+    }
+    /** Setup Start by its input id, which must carry the task's own label; exactly one tap. */
+    private fun startSetup(task: String) {
+        val start = inputControl("start")
+        assertEquals(taskLabels[task], labelOf(start))
+        start.click()
+    }
     private fun root(label: String) {
         val drawer = By.desc("Show roots")
         val navigation = By.desc("Show navigation drawer")
@@ -122,18 +181,16 @@ class Phase1FileActionsUiTest {
             ?: java.util.UUID.randomUUID().toString().replace("-", "")
         require(runId.matches(Regex("[a-f0-9]{32}")))
         val before = jobs().keys
-        action("Convert to MP4").click()
-        action("Files").click()
+        val chooser = beginTask("video", "Files")
         root("Converter test media")
         val source = device.wait(Until.findObject(By.text("01 Local video.mp4")), 10_000)
         assertNotNull(source); click(By.text("01 Local video.mp4"))
-        status("Imported copy verified.")
+        reachSetup("video", chooser)
         status("01 Local video.mp4")
-        action("Continue").click()
-        action("Convert video").click()
+        startSetup("video")
         status("Conversion complete")
         action("View result").click()
-        status("Your video is ready.")
+        status("Open video")
         val created = (jobs().keys - before).single()
         var job = jobs().getValue(created)
         assertEquals("completed", job.getString("state"))
@@ -238,18 +295,16 @@ class Phase1FileActionsUiTest {
             ?: java.util.UUID.randomUUID().toString().replace("-", "")
         require(runId.matches(Regex("[a-f0-9]{32}")))
         val before = jobs().keys
-        action("Convert to MP4").click()
-        action("Files").click()
+        val chooser = beginTask("video", "Files")
         root("Converter test media")
         val source = device.wait(Until.findObject(By.text("01 Local video.mp4")), 10_000)
         assertNotNull(source); click(By.text("01 Local video.mp4"))
-        status("Imported copy verified.")
+        reachSetup("video", chooser)
         status("01 Local video.mp4")
-        action("Continue").click()
-        action("Convert video").click()
+        startSetup("video")
         status("Conversion complete")
         action("View result").click()
-        status("Your video is ready.")
+        status("Open video")
         val created = (jobs().keys - before).single()
         var job = jobs().getValue(created)
         assertEquals("completed", job.getString("state"))
@@ -341,25 +396,14 @@ class Phase1FileActionsUiTest {
         val cases = org.json.JSONArray()
         for ((preset, label) in listOf("smaller" to "Smaller", "balanced" to "Balanced", "higherQuality" to "Higher quality")) {
             val before = jobs().keys
-            action("Compress video").click()
-            action("Files").click(); root("Converter test media")
+            val chooser = beginTask("compress", "Files"); root("Converter test media")
             click(By.text("01 Local video.mp4"))
-            status("Imported copy verified.")
-            action("Continue").click()
-            status("Make room for more.")
-            action(label).click()
-            status("Estimated size:")
-            // The title and Start share text; select only the actual button.
-            var start: UiObject2? = null
-            repeat(10) {
-                if (start == null) {
-                    start = device.findObject(By.clazz("android.widget.Button").desc("Compress video").enabled(true))
-                    if (start == null) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .5f)
-                }
-            }
-            assertNotNull("Missing compression Start", start); start!!.click()
+            reachSetup("compress", chooser)
+            // Quality rows and Start are identified controls; Start must be enabled with its own task label.
+            inputControl("quality-$preset").click()
+            startSetup("compress")
             status("Conversion complete")
-            action("View result").click(); status("Your video is ready.")
+            action("View result").click(); status("Open video")
             val created = (jobs().keys - before).single()
             val job = jobs().getValue(created)
             assertEquals("completed", job.getString("state"))
@@ -378,13 +422,7 @@ class Phase1FileActionsUiTest {
             .put("runId", runId).put("inputSha256", expectedInput.second).put("cases", cases).toString(2))
     }
     private fun startCompression() {
-        repeat(12) {
-            val button = device.findObject(By.clazz("android.widget.Button").desc("Compress video").enabled(true))
-            if (button != null) { button.click(); return }
-            device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .5f)
-            device.waitForIdle(300)
-        }
-        throw AssertionError("Missing compression Start")
+        startSetup("compress")
     }
     @org.junit.Ignore("Custom target sizes are deferred from launch; retain historical UI recipe and separate engine qualification")
     @Test fun targetSizeMetAndExplicitLargerAlternative() {
@@ -415,7 +453,7 @@ class Phase1FileActionsUiTest {
             assertTrue(relative.contains("/run-1/"))
             if (cap == 120000) {
                 assertEquals("completed", job.getString("state")); assertTrue(actual.first <= cap)
-                action("View result").click(); status("Your video is ready.")
+                action("View result").click(); status("Open video")
             } else {
                 assertEquals("failed", job.getString("state")); assertEquals("targetUnreachable", job.getString("error"))
                 assertTrue(actual.first > cap)
@@ -425,7 +463,7 @@ class Phase1FileActionsUiTest {
                 action("Not now").click()
                 assertEquals("none", jobs().getValue(id).getString("exportState"))
                 action("Use larger result").click(); action("View larger alternative").click()
-                status("Size limit not met.")
+                status("Larger alternative")
                 assertEquals(1, jobs().getValue(id).getInt("runCount"))
                 val name = "Phase1-Target-Larger-${System.currentTimeMillis()}.mp4"
                 nameCopy(name); root("Downloads")
@@ -453,13 +491,11 @@ class Phase1FileActionsUiTest {
         val cases = org.json.JSONArray()
         for ((sourceName, target) in listOf("01 Local video.mp4" to "mp3", "08 Local audio.wav" to "m4a")) {
             val before = jobs().keys
-            action("Extract or convert audio").click()
-            action("Files · video or audio").click(); root("Converter test media")
-            pickMedia(sourceName); status("Imported copy verified.")
-            action("Continue").click(); status("Take the sound with you.")
-            action(if (target == "mp3") "MP3 · widely supported" else "M4A · AAC audio").click()
-            action("Convert audio").click(); status("Conversion complete")
-            action("View result").click(); status("Your audio is ready.")
+            val chooser = beginTask("audio", "Files · video or audio"); root("Converter test media")
+            pickMedia(sourceName); reachSetup("audio", chooser)
+            inputControl("format-$target").click()
+            startSetup("audio"); status("Conversion complete")
+            action("View result").click(); status("Listen to audio")
             val created = (jobs().keys - before).single()
             val job = jobs().getValue(created)
             assertEquals("completed", job.getString("state"))
@@ -484,25 +520,40 @@ class Phase1FileActionsUiTest {
             action("Convert another file").click()
         }
         val beforeSilent = jobs().keys
-        action("Extract or convert audio").click(); action("Files · video or audio").click()
+        val silentChooser = beginTask("audio", "Files · video or audio")
         root("Converter test media"); pickMedia("09 Silent video.mp4")
-        status("Imported copy verified."); action("Continue").click(); status("This file has no audio track.")
+        // Media first, the chooser disables Extract audio with its reason; task first, Setup opens and says so.
+        status(if (silentChooser) "This file has no sound" else "This file has no audio track.")
         assertEquals(beforeSilent, jobs().keys)
         File(evidence, "audio-summary.json").writeText(JSONObject().put("runId", runId).put("cases", cases)
             .put("missingTrackBlocked", true).put("shareRecipientSelected", false).toString(2))
     }
 
+    /**
+     * Acts on the exact Library row [id]. "Manage entry" targets the row's
+     * overflow menu button. "Open row" taps the row's own open target: the
+     * redesigned row has no separate Open result/Review job button, and its
+     * inline Restart/Review/Check tonal button is excluded from semantics
+     * (it only opens the same job page).
+     */
     private fun recentAction(id: String, label: String) {
         val rowSelector = By.res("recent-job-$id")
         repeat(30) {
             val row = device.wait(Until.findObject(rowSelector), 1_000)
-            val action = row?.findObject(By.descStartsWith(label).enabled(true).clickable(true))
-                ?: row?.findObject(By.text(label).enabled(true).clickable(true))
+            val action = if (label == "Open row")
+                row?.findObjects(By.clickable(true).enabled(true))
+                    ?.firstOrNull { it.contentDescription?.startsWith("Manage entry") != true }
+            else
+                row?.findObject(By.descStartsWith(label).enabled(true).clickable(true))
+                    ?: row?.findObject(By.text(label).enabled(true).clickable(true))
             if (action != null) { action.click(); return }
             device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .35f)
             device.waitForIdle(300)
         }
-        throw AssertionError("Missing action $label on the exact current Recent job $id")
+        throw AssertionError("Missing action $label on the exact current Library job $id")
+    }
+    private fun removedEntries() {
+        action("More options").click(); action("Removed entries (").click(); status("Removed entries")
     }
     @Test fun retentionExpiryShowsReselectGuidance() {
         val id = InstrumentationRegistry.getArguments().getString("phase1ExpiredJob")!!
@@ -511,8 +562,8 @@ class Phase1FileActionsUiTest {
         action("Settings").click(); action("App storage").click()
         status("Storage checked."); status("Managed storage:")
         device.takeScreenshot(File(evidence, "retention-storage.png"))
-        device.pressBack(); action("Recent").click(); action("Removed entries").click()
-        recentAction(id, "Review job")
+        device.pressBack(); action("Library").click(); removedEntries()
+        recentAction(id, "Open row")
         status("The staged input has expired")
         assertFalse(device.hasObject(By.descStartsWith("Restart conversion")))
         assertFalse(device.hasObject(By.text("Restart conversion")))
@@ -525,11 +576,11 @@ class Phase1FileActionsUiTest {
         val runId = InstrumentationRegistry.getArguments().getString("phase1Run")!!
         require(runId.matches(Regex("[a-f0-9]{32}")))
         val before = jobs().keys
-        action("Extract or convert audio").click(); action("Files · video or audio").click()
+        val chooser = beginTask("audio", "Files · video or audio")
         root("Converter test media"); pickMedia("01 Local video.mp4")
-        status("Imported copy verified."); action("Continue").click()
-        action("MP3 · widely supported").click(); action("Convert audio").click()
-        status("Conversion complete"); action("View result").click(); status("Your audio is ready.")
+        reachSetup("audio", chooser)
+        inputControl("format-mp3").click(); startSetup("audio")
+        status("Conversion complete"); action("View result").click(); status("Listen to audio")
         val id = (jobs().keys - before).single()
         var job = jobs().getValue(id)
         val resultFile = File(context.filesDir, job.getString("resultPath"))
@@ -546,21 +597,35 @@ class Phase1FileActionsUiTest {
         val entry = JSONObject(String(journal))
         val saved = Uri.parse(entry.getString("destination"))
         assertEquals(result, digest(context.contentResolver.openInputStream(saved)!!))
-        action("Convert another file").click(); action("Recent").click(); status("Your recent files")
-        recentAction(id, "Open result"); status("Your audio is ready.")
-        device.pressBack(); status("Your recent files")
-        recentAction(id, "Manage entry"); action("Remove from Recent").click()
-        action("Keep entry").click()
+        action("Convert another file").click(); action("Library").click(); status("Library")
+        recentAction(id, "Open row"); status("Listen to audio")
+        device.pressBack(); status("Library")
+        // Removal no longer asks for confirmation: it hides the entry and
+        // offers Undo. The old Keep entry cancel path is replaced by Undo,
+        // which must leave the entry visible and unchanged.
+        fun entry() = JSONObject(jobs().getValue(id).toString()).apply { remove("updatedAt"); remove("revision") }.toString()
+        val beforeRemove = entry()
+        recentAction(id, "Manage entry"); action("Remove from Library").click()
+        status("Removed from Library")
+        assertTrue(jobs().getValue(id).getBoolean("historyRemoved"))
+        // Undo restores silently (no second snackbar), so wait on the record.
+        action("Undo").click()
+        var waits = 0
+        while (jobs().getValue(id).optBoolean("historyRemoved") && waits++ < 50) Thread.sleep(100)
         assertFalse(jobs().getValue(id).optBoolean("historyRemoved"))
-        recentAction(id, "Manage entry"); action("Remove from Recent").click(); action("Remove entry").click()
-        status("Entry removed from Recent.")
+        assertEquals(beforeRemove, entry())
+        assertEquals(result, digest(resultFile.inputStream())); assertEquals(input, digest(inputFile.inputStream()))
+        recentAction(id, "Open row"); status("Listen to audio")
+        device.pressBack(); status("Library")
+        recentAction(id, "Manage entry"); action("Remove from Library").click()
+        status("Removed from Library")
         assertTrue(jobs().getValue(id).getBoolean("historyRemoved")); assertEquals(result, digest(resultFile.inputStream()))
-        action("Removed entries (").click(); status("Removed entries")
-        recentAction(id, "Open result"); status("Your audio is ready.")
+        removedEntries()
+        recentAction(id, "Open row"); status("Listen to audio")
         device.pressBack(); status("Removed entries")
-        recentAction(id, "Manage entry"); action("Restore to Recent").click()
-        status("Entry restored to Recent."); assertFalse(jobs().getValue(id).optBoolean("historyRemoved"))
-        action("Back to Recent").click()
+        recentAction(id, "Manage entry"); action("Restore to Library").click()
+        status("Restored to Library"); assertFalse(jobs().getValue(id).optBoolean("historyRemoved"))
+        action("Back to Library").click()
         recentAction(id, "Manage entry"); action("Delete app-owned result").click()
         action("Keep result").click(); assertEquals(result, digest(resultFile.inputStream()))
         recentAction(id, "Manage entry"); action("Delete app-owned result").click(); action("Delete app result").click()
@@ -583,7 +648,7 @@ class Phase1FileActionsUiTest {
         val summary = JSONObject(File(evidence, "recent-summary.json").readText())
         assertEquals(runId, summary.getString("runId"))
         val id = summary.getString("jobId")
-        action("Recent").click(); status("Your recent files")
+        action("Library").click(); status("Library")
         recentAction(id, "Manage entry")
         assertFalse(device.hasObject(By.desc("Delete app-owned result")))
         device.pressBack()

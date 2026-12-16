@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/features/configure/output_changes.dart';
+import 'package:video_converter/l10n/number_style.dart';
 import 'package:video_converter/media/media_engine.dart';
 
 void main() {
@@ -37,6 +38,14 @@ void main() {
     expect(
       outputChangeLabels(modern, plan(modern)).first,
       isNot(contains('preview')),
+    );
+  });
+
+  test('the frame rate uses the language decimal separator', () {
+    final german = NumberStyle.forLocale(const Locale('de'));
+    expect(
+      outputChangeLabels(modern, plan(modern), numbers: german)[2],
+      'Frame rate reduced from 59,94 to 30 fps.',
     );
   });
 

@@ -37,7 +37,9 @@ final class CommerceStoreKitLocalUITests: XCTestCase {
     configuration.interruptedPurchasesEnabled = false
     configuration.storefront = "USA"
     configuration.locale = Locale(identifier: "en_US")
-    configuration.timeRate = .realTime
+    // Exercise the signed paid-through boundary. On iOS 27.2 forcing expiry
+    // can change SKTestTransaction while StoreKit still serves the old receipt.
+    configuration.timeRate = .oneRenewalEveryMinute
     session = configuration
     let target = XCUIApplication(bundleIdentifier: bundle)
     target.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -60,12 +62,12 @@ final class CommerceStoreKitLocalUITests: XCTestCase {
     let pro = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "ClipSail Pro")).firstMatch
     try ready(pro, "normal Settings Pro entry")
     pro.tap()
-    try awaitOffer("Monthly Pro", price: "$2.99 per month · auto-renews")
-    try awaitOffer("Annual Pro", price: "$14.99 per year · auto-renews")
-    try awaitOffer("Lifetime Pro", price: "$29.99 once · no recurring charge")
+    try awaitOffer("Monthly Pro", price: "$0.99 per month · auto-renews")
+    try awaitOffer("Annual Pro", price: "$5.99 per year · auto-renews")
+    try awaitOffer("Lifetime Pro", price: "$11.99 once · no recurring charge")
     XCTAssertFalse(text("Pro subscription is active.").exists)
     XCTAssertFalse(text("Lifetime Pro is active.").exists)
-    let subscribe = app.buttons["Subscribe · $2.99 per month"]
+    let subscribe = app.buttons["Subscribe · $0.99 per month"]
     try reveal(subscribe)
     try ready(subscribe, "explicit monthly purchase")
     attach("local-catalog-no-purchases")
@@ -80,7 +82,8 @@ final class CommerceStoreKitLocalUITests: XCTestCase {
     let monthlyRow = try XCTUnwrap(session.allTransactions().first)
     XCTAssertNil(monthlyRow.cancelDate)
     XCTAssertTrue(monthlyRow.autoRenewingEnabled)
-    XCTAssertGreaterThan(try XCTUnwrap(monthlyRow.expirationDate), Date())
+    let paidThrough = try XCTUnwrap(monthlyRow.expirationDate)
+    XCTAssertGreaterThan(paidThrough, Date())
     try nativeFacts("monthly-active")
 
     // Public StoreKitTest API exists in the current SDK. Cancellation stops only
@@ -99,17 +102,22 @@ final class CommerceStoreKitLocalUITests: XCTestCase {
     try ready(lifetimeChoice, "lifetime offer selection while subscribed")
     lifetimeChoice.tap()
     try awaitText("Your current subscription already covers Pro. Manage it before buying lifetime.")
-    let buy = app.buttons["Buy lifetime · $29.99"]
+    let buy = app.buttons["Buy lifetime · $11.99"]
     try reveal(buy)
     try wait("lifetime buy disabled while paid-through subscription is active") { buy.exists && !buy.isEnabled }
     XCTAssertEqual(session.allTransactions().count, 1)
     try nativeFacts("renewal-canceled-lifetime-blocked")
     attach("subscription-covers-lifetime")
 
-    try session.expireSubscription(productIdentifier: monthly)
-    try wait("native local monthly expiry") {
-      session.allTransactions().first?.expirationDate.map { $0 <= Date() } == true
-    }
+    XCTAssertGreaterThan(paidThrough, Date(), "Lifetime must be blocked during the paid period")
+    try wait("original monthly paid period elapsed", timeout: 90) { Date() >= paidThrough }
+    let rows = session.allTransactions()
+    XCTAssertEqual(rows.count, 1)
+    let expired = try XCTUnwrap(rows.first)
+    XCTAssertEqual(expired.identifier, monthlyRow.identifier)
+    XCTAssertEqual(expired.expirationDate, paidThrough)
+    XCTAssertFalse(expired.autoRenewingEnabled)
+    try nativeFacts("monthly-paid-period-elapsed")
     XCUIDevice.shared.press(.home)
     app.activate() // Normal lifecycle reconciliation, not a test-only app grant.
     try restore(expectedStatus: "Purchases checked. Your Pro subscription has ended. Your free tools and results remain available.",
@@ -226,7 +234,7 @@ final class CommerceStoreKitLocalUITests: XCTestCase {
     let pro = app!.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "ClipSail Pro")).firstMatch
     try ready(pro, "cold normal Pro entry")
     pro.tap()
-    try awaitOffer("Monthly Pro", price: "$2.99 per month · auto-renews")
+    try awaitOffer("Monthly Pro", price: "$0.99 per month · auto-renews")
     try wait("fresh initial native query idle before explicit Restore") {
       let refresh = self.app!.buttons["Refresh store offers"]
       return refresh.exists && refresh.isEnabled && !self.text("Checking with your store…").exists

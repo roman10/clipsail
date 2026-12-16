@@ -17,9 +17,17 @@ bool isReviewSheet(BuildContext context) =>
 /// Use one dismissal predicate for PopScope and live iOS gesture decisions.
 /// The closure reads the existing owner even before its next widget rebuild.
 class ReviewPopScope<T> extends StatefulWidget {
-  const ReviewPopScope({super.key, required this.canPop, required this.child});
+  const ReviewPopScope({
+    super.key,
+    required this.canPop,
+    required this.child,
+    this.onBlocked,
+  });
 
   final bool Function() canPop;
+
+  /// Called when a back request was rejected by [canPop].
+  final VoidCallback? onBlocked;
   final Widget child;
 
   @override
@@ -57,8 +65,13 @@ class _ReviewPopScopeState<T> extends State<ReviewPopScope<T>> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PopScope<T>(canPop: widget.canPop(), child: widget.child);
+  Widget build(BuildContext context) => PopScope<T>(
+    canPop: widget.canPop(),
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) widget.onBlocked?.call();
+    },
+    child: widget.child,
+  );
 
   @override
   void dispose() {

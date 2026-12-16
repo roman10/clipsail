@@ -9,6 +9,7 @@ import '../../diagnostics/diagnostic_report.dart';
 import '../../diagnostics/diagnostic_store.dart';
 import '../../media/media_types.dart';
 import '../../platform/media_platform.dart';
+import '../../l10n/app_strings.dart';
 
 /// This explicit user action owns preparation, preview and export until the
 /// route closes. Merely opening Help never initializes the engine or a report.
@@ -45,9 +46,11 @@ Future<void> openSupportReport(
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'The support report could not be prepared. Your media and earlier reports were retained. Try again when storage is available.',
+            context.tr(
+              'The support report could not be prepared. Your media and earlier reports were retained. Try again when storage is available.',
+            ),
           ),
         ),
       );

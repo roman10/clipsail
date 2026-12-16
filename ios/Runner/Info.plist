@@ -18,6 +18,21 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+		<string>es-419</string>
+		<string>fr</string>
+		<string>de</string>
+		<string>pt</string>
+		<string>id</string>
+		<string>hi</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>ClipSail</string>
 	<key>CFBundlePackageType</key>

@@ -62,8 +62,8 @@ void main() {
               ),
             ),
           );
-          // Apply through the actual Make smaller -> Use preset -> Review flow.
-          final usePreset = find.text('Use preset');
+          // Apply through the actual Make smaller -> Presets -> Review flow.
+          final usePreset = find.text('Presets');
           await revealMediaSetup(tester, usePreset);
           await settleMediaSetup(tester, fixture.session);
           await tester.tap(usePreset);

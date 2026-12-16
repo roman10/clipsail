@@ -4,10 +4,20 @@ abstract final class AppTheme {
   static ThemeData forBrightness(Brightness brightness) {
     // Midnight from the app icon (assets/branding/icon.svg). Fidelity keeps
     // the palette close to that navy instead of drifting to a generic blue.
-    final scheme = ColorScheme.fromSeed(
+    final seeded = ColorScheme.fromSeed(
       seedColor: const Color(0xff283659),
       brightness: brightness,
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+    );
+    // Fidelity leaves onSecondaryContainer and onPrimaryContainer at about
+    // 4.5:1, which made the selected choice card and tonal buttons look
+    // disabled next to ~16:1 unselected text. Pin both to at least 7:1.
+    final light = brightness == Brightness.light;
+    final scheme = seeded.copyWith(
+      onSecondaryContainer: light
+          ? const Color(0xff161b2c)
+          : const Color(0xffeef0ff),
+      onPrimaryContainer: const Color(0xffe1e6ff),
     );
     return ThemeData(
       useMaterial3: true,
@@ -49,22 +59,37 @@ abstract final class AppTheme {
 
 /// Brand colours outside the Material scheme. Coral from the icon marks Pro
 /// only (owner decision, 17 October 2026); it is never an action or status.
+/// Amber is the separate caution pair for outcomes that are usable but need
+/// attention, such as a result over its size limit or an uncertain save.
 @immutable
 class ClipSailColors extends ThemeExtension<ClipSailColors> {
   const ClipSailColors({
     required this.proContainer,
     required this.onProContainer,
+    required this.cautionContainer,
+    required this.onCautionContainer,
+    required this.caution,
   });
 
   final Color proContainer, onProContainer;
 
+  /// Amber caution banner fill, its text and icon, and a marker line that
+  /// reads against both the banner and the neutral surface.
+  final Color cautionContainer, onCautionContainer, caution;
+
   static const light = ClipSailColors(
     proContainer: Color(0xffffdbce),
     onProContainer: Color(0xff7f2b01),
+    cautionContainer: Color(0xffffe8b5),
+    onCautionContainer: Color(0xff4d3300),
+    caution: Color(0xff9a5b00),
   );
   static const dark = ClipSailColors(
     proContainer: Color(0xff7f2b01),
     onProContainer: Color(0xffffdbce),
+    cautionContainer: Color(0xff5c3d00),
+    onCautionContainer: Color(0xffffe8b5),
+    caution: Color(0xffffb951),
   );
 
   static ClipSailColors of(BuildContext context) =>
@@ -72,11 +97,19 @@ class ClipSailColors extends ThemeExtension<ClipSailColors> {
       (Theme.of(context).brightness == Brightness.light ? light : dark);
 
   @override
-  ClipSailColors copyWith({Color? proContainer, Color? onProContainer}) =>
-      ClipSailColors(
-        proContainer: proContainer ?? this.proContainer,
-        onProContainer: onProContainer ?? this.onProContainer,
-      );
+  ClipSailColors copyWith({
+    Color? proContainer,
+    Color? onProContainer,
+    Color? cautionContainer,
+    Color? onCautionContainer,
+    Color? caution,
+  }) => ClipSailColors(
+    proContainer: proContainer ?? this.proContainer,
+    onProContainer: onProContainer ?? this.onProContainer,
+    cautionContainer: cautionContainer ?? this.cautionContainer,
+    onCautionContainer: onCautionContainer ?? this.onCautionContainer,
+    caution: caution ?? this.caution,
+  );
 
   @override
   ClipSailColors lerp(ClipSailColors? other, double t) => other == null
@@ -84,5 +117,16 @@ class ClipSailColors extends ThemeExtension<ClipSailColors> {
       : ClipSailColors(
           proContainer: Color.lerp(proContainer, other.proContainer, t)!,
           onProContainer: Color.lerp(onProContainer, other.onProContainer, t)!,
+          cautionContainer: Color.lerp(
+            cautionContainer,
+            other.cautionContainer,
+            t,
+          )!,
+          onCautionContainer: Color.lerp(
+            onCautionContainer,
+            other.onCautionContainer,
+            t,
+          )!,
+          caution: Color.lerp(caution, other.caution, t)!,
         );
 }

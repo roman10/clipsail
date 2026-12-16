@@ -334,10 +334,10 @@ class FreshQueueConcurrentCompletedResultUiTest {
             waitFor("Verified completed Result during Queue encode") {
                 processing(); visible("Your result") && !visible("Checking your result…") && !visible("Result unavailable")
             }
-            seek("Location: in ClipSail", true)
+            seek("How saving works", true)
             disabled("Rename result"); disabled("Save to Gallery"); disabled("Save to Files"); disabled("Share")
             marker("completedResultReadOnly", true)
-            tap("Details", true)
+            tap("Media details", true)
             waitFor("Actual read-only completed output Details") { processing(); visible("Media details") }
             seek("Size: ${done.getLong("resultBytes")} bytes", true)
             capture("verifiedOutputSize")

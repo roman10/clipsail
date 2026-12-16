@@ -7,31 +7,35 @@ final class LicenseNoticesUITests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "com.example.videoConverter")
     app.terminate(); app.launch()
-    func reveal(_ text: String) -> XCUIElement {
-      let element = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    func reveal(_ text: String, identifier: String? = nil) -> XCUIElement {
+      let nodes = app.descendants(matching: .any)
+      let element = identifier.map { nodes.matching(identifier: $0).firstMatch }
+        ?? nodes.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
       for _ in 0..<30 {
-        if element.waitForExistence(timeout: 0.5) { return element }
+        if element.waitForExistence(timeout: 0.5), element.isHittable { return element }
         app.swipeUp()
       }
       return element
     }
     let button = app.buttons["Licenses"]
-    let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+    let settings = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Settings")).firstMatch
     let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.exists || settings.exists }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 60), .completed)
+    XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 60), .completed, app.debugDescription)
     if settings.exists {
       settings.tap()
-      let help = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Help and support")).firstMatch
-      XCTAssertTrue(help.waitForExistence(timeout: 30)); help.tap()
-      let licenses = reveal("Open-source licenses")
-      XCTAssertTrue(licenses.exists); licenses.tap()
+      let openSource = reveal("Open source", identifier: "clipsail.settings.open-source")
+      XCTAssertTrue(openSource.isHittable); openSource.tap()
+      let licenses = reveal("Third-party licenses", identifier: "clipsail.open-source.licenses")
+      XCTAssertTrue(licenses.isHittable); licenses.tap()
     } else {
       let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isEnabled }, object: nil)
       XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed)
       button.tap()
     }
-    let native = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "FFmpegKitNext native libraries")).firstMatch
-    XCTAssertTrue(native.waitForExistence(timeout: 30), app.debugDescription); native.tap()
+    XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+    let native = reveal("FFmpegKitNext native libraries")
+    XCTAssertTrue(native.isHittable, app.debugDescription); native.tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Taner Sener")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
     XCTAssertTrue(reveal("GNU LESSER GENERAL PUBLIC LICENSE").exists)
     XCTAssertTrue(reveal("29 June 2007").exists)
@@ -885,7 +889,7 @@ final class Phase1PhotosUITests: XCTestCase {
     status("Imported copy verified.")
     tap("Continue"); tap("Convert video")
     status("Conversion complete"); tap("View result")
-    status("Your video is ready."); tap("Save a copy")
+    status("Open video"); tap("Save a copy")
     tap("Save to\nFiles"); tap("Photos")
     let name = "Phase1-Photos-" + UUID().uuidString.lowercased() + ".mp4"
     let field = app.textFields.firstMatch
@@ -935,16 +939,17 @@ final class Phase1CompressionUITests: XCTestCase {
   func testThreeCompressionPresets() throws {
     continueAfterFailure = false
     XCTAssertEqual(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"], "ClipSail-Phase1-Photos")
-    for label in ["Smaller", "Balanced", "Higher quality"] {
+    for (label, preset) in [("Smaller", "smaller"), ("Balanced", "balanced"), ("Higher quality", "higherQuality")] {
       app.terminate(); app.launch()
-      // Saved-job loading can insert activity above the cards. Re-find the
-      // card after scrolling and confirm navigation before touching Photos.
+      // First run lists identified task rows. After the first saved job the Library has only Add media, and the
+      // action chooser takes the task after the pick. Saved-job loading can still insert activity above the cards.
+      let row = app.descendants(matching: .any).matching(identifier: "clipsail.home.task.id-compress").firstMatch
+      var chooser = false
+      if row.waitForExistence(timeout: 20) {
+        XCTAssertTrue(row.label.hasPrefix("Make smaller"), row.label); row.tap()
+      } else { chooser = true; tap("Add media", buttonOnly: true) }
       let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Photos & videos")).firstMatch
-      for _ in 0..<3 {
-        tap("Compress video")
-        if photos.waitForExistence(timeout: 3) { break }
-      }
-      XCTAssertTrue(photos.exists, app.debugDescription)
+      XCTAssertTrue(photos.waitForExistence(timeout: 10), app.debugDescription)
       tap("Photos & videos", buttonOnly: true)
       // This owned simulator's seed was independently identified in the Photos
       // journey. Exclude the later three-second output, and refuse ambiguity.
@@ -954,11 +959,29 @@ final class Phase1CompressionUITests: XCTestCase {
       XCTAssertTrue(original.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
       XCTAssertEqual(original.count, 1)
       original.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-      status("Imported copy verified."); tap("Continue", buttonOnly: true)
-      status("Make room for more."); tap(label, buttonOnly: true)
-      status("Estimated size:"); tap("Compress video", buttonOnly: true)
+      // A single task-first pick opens Setup at once; a media-first pick lands on the chooser. Continue is only
+      // for a verified file card left behind by an earlier selection, and is tapped once.
+      let setup = app.descendants(matching: .any).matching(identifier: "clipsail.route.configure").firstMatch
+      let source = app.descendants(matching: .any).matching(identifier: "clipsail.route.source").firstMatch
+      var chose = false, continued = false
+      let end = Date().addingTimeInterval(120)
+      while !setup.exists && Date() < end {
+        if chooser, !chose, source.exists, source.label == "Choose an action" { chose = true; tap("Make smaller", buttonOnly: true) }
+        else if !continued, app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Imported copy verified.")).firstMatch.exists,
+          app.buttons["Continue"].exists { continued = true; tap("Continue", buttonOnly: true) }
+        Thread.sleep(forTimeInterval: 0.3)
+      }
+      XCTAssertTrue(setup.exists, app.debugDescription)
+      func input(_ action: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "clipsail.input.id-", "." + action)).firstMatch
+      }
+      for _ in 0..<10 { if input("quality-" + preset).waitForExistence(timeout: 1) { break }; app.swipeUp() }
+      XCTAssertTrue(input("quality-" + preset).exists, app.debugDescription); input("quality-" + preset).tap()
+      let start = input("start")
+      for _ in 0..<10 { if start.exists && start.isHittable { break }; app.swipeUp() }
+      XCTAssertEqual(start.label, "Make smaller"); start.tap() // Setup Start by id; exactly one tap per preset.
       status("Conversion complete"); tap("View result", buttonOnly: true)
-      status("Your video is ready.")
+      status("Open video")
       let attachment = XCTAttachment(screenshot: app.screenshot())
       attachment.name = "compression-" + label; attachment.lifetime = .keepAlways; add(attachment)
     }
@@ -1049,12 +1072,12 @@ final class Phase1TargetSizeUITests: XCTestCase {
       status("Maximum size: 0" + text + " MB")
       tap("Compress video", buttonOnly: true)
       if text == ".12" {
-        status("Conversion complete"); tap("View result", buttonOnly: true); status("Your video is ready.")
+        status("Conversion complete"); tap("View result", buttonOnly: true); status("Open video")
       } else {
         status("Size limit not met"); status("Measured result:")
         tap("Use larger result", buttonOnly: true); tap("Not now", buttonOnly: true)
         tap("Use larger result", buttonOnly: true); tap("View larger alternative", buttonOnly: true)
-        status("Size limit not met.")
+        status("Larger alternative")
         tap("Save a copy", buttonOnly: true)
         let name = "Phase1-Target-Larger-" + UUID().uuidString.lowercased() + ".mp4"
         enter(name); status("Will save as: " + name)
@@ -1123,7 +1146,7 @@ final class Phase1AudioUITests: XCTestCase {
       status("Imported copy verified."); tap("Continue")
       tap(target == "mp3" ? "MP3 · widely supported" : "M4A · AAC audio")
       tap("Convert audio"); status("Conversion complete"); tap("View result")
-      status("Your audio is ready.")
+      status("Listen to audio")
       tap("Listen to audio")
       let play = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Play")).firstMatch
       XCTAssertTrue(play.waitForExistence(timeout: 15), app.debugDescription)
@@ -1164,6 +1187,30 @@ final class Phase1RecentUITests: XCTestCase {
     let value = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     for _ in 0..<12 { if value.waitForExistence(timeout: 2) { return }; app.swipeUp() }
     XCTFail("Missing status \(prefix): \(app.debugDescription)")
+  }
+  /// Opens the exact current row. The redesigned row has no separate Open
+  /// result button: the row body itself opens the job (its inline tonal
+  /// Restart/Review/Check button is hidden from accessibility).
+  private func openCurrentRow() {
+    guard let id = rowIdentifier else { XCTFail("Missing current-row binding"); return }
+    let row = app.otherElements[id].firstMatch
+    for _ in 0..<12 {
+      if row.waitForExistence(timeout: 1), row.frame.height > 0 {
+        let bodies = app.buttons.allElementsBoundByIndex.filter {
+          $0.isHittable && !$0.label.hasPrefix("Manage entry") &&
+            row.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+        }
+        if bodies.count == 1 { bodies[0].tap(); return }
+      }
+      app.swipeDown()
+    }
+    XCTFail("Missing open target on exact current row: \(id): \(app.debugDescription)")
+  }
+  private func showRemovedEntries() {
+    tap("More options")
+    let removed = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Removed entries (")).firstMatch
+    XCTAssertTrue(removed.waitForExistence(timeout: 10), app.debugDescription); removed.tap()
+    status("Removed entries")
   }
   private func manage(_ choice: String) {
     guard let id = rowIdentifier else { XCTFail("Missing current-row binding"); return }
@@ -1210,7 +1257,7 @@ final class Phase1RecentUITests: XCTestCase {
     XCTAssertEqual(original.count, 1)
     original.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     status("Imported copy verified."); tap("Continue"); tap("MP3 · widely supported")
-    tap("Convert audio"); status("Conversion complete"); tap("View result"); status("Your audio is ready.")
+    tap("Convert audio"); status("Conversion complete"); tap("View result"); status("Listen to audio")
     tap("Save a copy")
     let name = "Phase1-Recent-" + UUID().uuidString.lowercased() + ".mp3"
     let field = app.textFields.firstMatch
@@ -1225,28 +1272,32 @@ final class Phase1RecentUITests: XCTestCase {
     status("Will save as: " + name); tap("Choose destination")
     let open = app.buttons["Open"].firstMatch
     XCTAssertTrue(open.waitForExistence(timeout: 20)); open.tap(); status("Saved copy verified.")
-    tap("Convert another file"); tap("Recent", buttonOnly: false); status("Your recent files")
+    tap("Convert another file"); tap("Library", buttonOnly: false); status("Library")
     let current = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recent-job-")).firstMatch
     XCTAssertTrue(current.waitForExistence(timeout: 30), app.debugDescription)
     rowIdentifier = current.identifier
     let binding = XCTAttachment(string: current.identifier)
     binding.name = "phase1-recent-row-binding"; binding.lifetime = .keepAlways; add(binding)
-    tap("Open result"); status("Your audio is ready.")
+    openCurrentRow(); status("Listen to audio")
     let back = app.buttons["Back"].firstMatch
-    XCTAssertTrue(back.waitForExistence(timeout: 10)); back.tap(); status("Your recent files")
-    manage("Remove from Recent"); tap("Keep entry")
-    manage("Remove from Recent"); tap("Remove entry"); status("Entry removed from Recent.")
-    let removed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Removed entries (")).firstMatch
-    XCTAssertTrue(removed.waitForExistence(timeout: 10)); removed.tap(); status("Removed entries")
-    tap("Open result"); status("Your audio is ready."); tap("Back")
+    XCTAssertTrue(back.waitForExistence(timeout: 10)); back.tap(); status("Library")
+    // Removal no longer asks for confirmation: it hides the entry and offers
+    // Undo, which replaces the old Keep entry cancel path.
+    // Undo restores silently (no second snackbar); the same entry must be back
+    // in Library and still open.
+    manage("Remove from Library"); status("Removed from Library"); tap("Undo")
+    openCurrentRow(); status("Listen to audio"); tap("Back"); status("Library")
+    manage("Remove from Library"); status("Removed from Library")
+    showRemovedEntries()
+    openCurrentRow(); status("Listen to audio"); tap("Back")
     status("Removed entries")
-    manage("Restore to Recent"); status("Entry restored to Recent."); tap("Back to Recent")
+    manage("Restore to Library"); status("Restored to Library"); tap("Back to Library")
     manage("Delete app-owned result"); tap("Keep result")
     manage("Delete app-owned result"); tap("Delete app result"); status("App-owned result deleted.")
     deletedCurrentRow()
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = "phase1-recent-deleted"; attachment.lifetime = .keepAlways; add(attachment)
-    app.terminate(); app.launch(); tap("Recent", buttonOnly: false)
+    app.terminate(); app.launch(); tap("Library", buttonOnly: false)
     deletedCurrentRow()
   }
 }
@@ -1276,23 +1327,24 @@ final class Phase1RetentionUITests: XCTestCase {
     status("Storage checked."); status("Managed storage:")
     let usage = XCTAttachment(screenshot:app.screenshot()); usage.name="phase1-retention-storage"; usage.lifetime = .keepAlways; add(usage)
     tap("Back")
-    tap("Recent"); tap("Removed entries (",prefix:true)
+    tap("Library"); tap("More options"); tap("Removed entries (",prefix:true)
     let row = app.otherElements.matching(NSPredicate(format:"identifier BEGINSWITH %@","recent-job-retention-expired-")).firstMatch
     XCTAssertTrue(row.waitForExistence(timeout:15))
     let rowId = row.identifier
     let binding = XCTAttachment(string:rowId); binding.name="phase1-retention-row-binding"; binding.lifetime = .keepAlways; add(binding)
-    let actions = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","Review job"))
-    let matches = actions.allElementsBoundByIndex.filter { $0.isHittable && row.frame.contains(CGPoint(x:$0.frame.midX,y:$0.frame.midY)) }
+    // The redesigned row has no "Review job" button; its body opens the job.
+    // The inline Restart/Review button is hidden from accessibility.
+    let matches = app.buttons.allElementsBoundByIndex.filter { !$0.label.hasPrefix("Manage entry") && $0.isHittable && row.frame.contains(CGPoint(x:$0.frame.midX,y:$0.frame.midY)) }
     XCTAssertEqual(matches.count,1); matches[0].tap()
     status("The staged input has expired")
     XCTAssertEqual(app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","Restart conversion")).count,0)
     let expired = XCTAttachment(screenshot:app.screenshot()); expired.name="phase1-retention-expired"; expired.lifetime = .keepAlways; add(expired)
     app.terminate(); app.launch()
-    tap("Recent"); tap("Removed entries (",prefix:true)
+    tap("Library"); tap("More options"); tap("Removed entries (",prefix:true)
     let restoredRow = app.otherElements[rowId].firstMatch
     XCTAssertTrue(restoredRow.waitForExistence(timeout:15))
-    let restoredActions = app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","Review job")).allElementsBoundByIndex.filter {
-      $0.isHittable && restoredRow.frame.contains(CGPoint(x:$0.frame.midX,y:$0.frame.midY))
+    let restoredActions = app.buttons.allElementsBoundByIndex.filter {
+      !$0.label.hasPrefix("Manage entry") && $0.isHittable && restoredRow.frame.contains(CGPoint(x:$0.frame.midX,y:$0.frame.midY))
     }
     XCTAssertEqual(restoredActions.count,1); restoredActions[0].tap()
     status("The staged input has expired")
@@ -1334,10 +1386,11 @@ final class Phase1DiagnosticUITests: DiagnosticUITests {
     XCTAssertEqual(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"],"ClipSail-Phase1-Photos")
     productTap("Settings"); productTap("Privacy",prefix:true)
     productStatus("Processing stays on your device"); productTap("Back")
-    productTap("Help and support",prefix:true)
-    productStatus("hello@clipsail.app"); productStatus("Publisher: roman10"); productStatus("Version ")
+    app.swipeDown(); productTap("Contact support",prefix:true)
+    productStatus("hello@clipsail.app")
     let help = XCTAttachment(screenshot:app.screenshot()); help.name="phase1-help-contact"; help.lifetime = .keepAlways; add(help)
-    productTap("Create support report",prefix:true)
+    productTap("Back"); productStatus("Version ")
+    app.swipeDown(); productTap("Create support report",prefix:true)
   }
 }
 
@@ -1365,21 +1418,33 @@ final class Phase1AccessibilityUITests: XCTestCase {
     continueAfterFailure = false
     XCTAssertEqual(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"], "ClipSail-Phase1-Photos")
     app.terminate(); app.launch()
-    for task in ["Convert to MP4", "Compress video", "Extract or convert audio"] {
+    // First-run Home: one identified row per task (NativeUiIds.homeTask), then that task's source page.
+    for (id, task) in [("video", "Convert to MP4"), ("compress", "Make smaller"), ("audio", "Extract audio")] {
       let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Photos & videos")).firstMatch
+      XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "clipsail.home.task.id-" + id).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
       for _ in 0..<3 {
         button(task).tap()
-        if photos.waitForExistence(timeout: 3) || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose one file to get started.")).firstMatch.exists { break }
+        if photos.waitForExistence(timeout: 3) || app.descendants(matching: .any).matching(identifier: "clipsail.route.source").firstMatch.exists { break }
       }
       XCTAssertTrue(photos.waitForExistence(timeout: 60), app.debugDescription)
       _ = button("Photos & videos")
-      _ = button(task == "Extract or convert audio" ? "Files · video or audio" : "Files")
+      _ = button(id == "audio" ? "Files · video or audio" : "Files")
       let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "accessible-source-" + task; shot.lifetime = .keepAlways; add(shot)
       back()
     }
-    button("Settings").tap(); button("Privacy").tap()
+    // Bottom tabs carry the tab role, which XCTest does not report as a button.
+    // Wait out the return transition before looking for the one visible tab.
+    var tabs: [XCUIElement] = []
+    let tabDeadline = Date().addingTimeInterval(10)
+    repeat {
+      tabs = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Settings"))
+        .allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY > app.frame.height * 0.75 }
+    } while tabs.count != 1 && Date() < tabDeadline
+    XCTAssertEqual(tabs.count, 1, app.debugDescription)
+    XCTAssertGreaterThanOrEqual(tabs[0].frame.height, 43.5); tabs[0].tap()
+    button("Privacy").tap()
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Processing stays on your device")).firstMatch.waitForExistence(timeout: 5))
-    back(); button("Help and support").tap()
+    back(); app.swipeDown(); button("Contact support").tap()
     for _ in 0..<24 {
       let contact = app.descendants(matching: .any).matching(identifier: "support-contact-email").firstMatch
       if contact.waitForExistence(timeout: 0.5), contact.isHittable, contact.frame.height >= 43.5 {

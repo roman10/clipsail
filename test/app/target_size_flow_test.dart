@@ -82,7 +82,7 @@ void main() {
     expect(find.text('Target size'), findsNothing);
     expect(find.byKey(const Key('target-size-mb')), findsNothing);
     for (final label in ['Smaller', 'Balanced', 'Higher quality']) {
-      await tester.scrollUntilVisible(find.text(label), 160);
+      await revealMediaSetup(tester, find.text(label));
       expect(find.text(label), findsOneWidget);
     }
     final start = find.widgetWithText(FilledButton, 'Make smaller');
@@ -159,7 +159,7 @@ void main() {
       // checks both deletion authorization and the full candidate receipt.
       for (
         var i = 0;
-        i < 500 && find.text('Size limit not met.').evaluate().isEmpty;
+        i < 500 && find.byKey(const Key('result-open')).evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -168,7 +168,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(
-        find.text('Size limit not met.'),
+        find.text('Larger alternative'),
         findsOneWidget,
         reason: tester
             .widgetList<Text>(find.byType(Text))
@@ -176,10 +176,11 @@ void main() {
             .join(' | '),
       );
       expect(
-        find.textContaining('Saving or sharing it will use the larger file'),
+        find.textContaining('Saving or sharing uses this larger file'),
         findsOneWidget,
       );
-      expect(find.text('Your video is ready.'), findsNothing);
+      expect(find.text('Verified'), findsNothing);
+      expect(find.textContaining('over your'), findsOneWidget);
       expect(fixture.session.jobs.records.single.state, JobState.failed);
       expect(fixture.engine.videoCount, 1);
       await tester.pumpWidget(const SizedBox());
@@ -201,17 +202,17 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('Try different settings'));
       });
-      for (
-        var i = 0;
-        i < 80 && find.text('Make room for more.').evaluate().isEmpty;
-        i++
-      ) {
+      for (var i = 0; i < 80 && find.text('Quality').evaluate().isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
         await tester.pump(const Duration(milliseconds: 20));
       }
-      expect(find.text('Make room for more.'), findsOneWidget);
+      expect(find.text('Quality'), findsOneWidget);
+      expect(
+        tester.widget<ConfigurePage>(find.byType(ConfigurePage)).compression,
+        isTrue,
+      );
       expect(fixture.input.acquireCount, imports);
       expect(fixture.engine.videoCount, 1);
       await tester.pumpWidget(const SizedBox());

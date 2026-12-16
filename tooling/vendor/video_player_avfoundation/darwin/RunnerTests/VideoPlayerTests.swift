@@ -1133,7 +1133,8 @@ private let hlsAudioTestURI =
 
   @Test func rejectsUnknownTruncatedAndAmbiguousHeaders() {
     #expect(ClipSailLocalAssetMIME.classify(header()) == "video/mp4")
-    #expect(ClipSailLocalAssetMIME.classify(header("qt  ", ["qt  "])) == nil)
+    #expect(ClipSailLocalAssetMIME.classify(header("qt  ", ["qt  "])) == "video/quicktime")
+    #expect(ClipSailLocalAssetMIME.classify(header("qt  ", ["isom"])) == nil)
     #expect(ClipSailLocalAssetMIME.classify(header("isom", ["qt  "])) == nil)
     #expect(ClipSailLocalAssetMIME.classify(header("M4A ", ["isom"])) == nil)
     #expect(ClipSailLocalAssetMIME.classify(header("isom", ["xxxx"])) == nil)

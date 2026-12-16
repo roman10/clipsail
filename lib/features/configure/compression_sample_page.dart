@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../shared/media_labels.dart';
 import '../../shared/native_ui_ids.dart';
 import '../../shared/seek_slider.dart';
 
@@ -13,6 +14,18 @@ import '../../shared/widgets/page_content.dart';
 import 'compression_sample_controller.dart';
 import 'compression_sample_lease.dart';
 import 'conversion_plan.dart';
+import '../../l10n/app_strings.dart';
+
+/// A clock time such as 0:03, with tenths only when they matter: 0:01.5.
+@visibleForTesting
+String sampleTime(Duration value, [NumberStyle numbers = NumberStyle.english]) {
+  final tenths = (value.inMilliseconds / 100).round();
+  final seconds = tenths ~/ 10;
+  final clock = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  return tenths % 10 == 0
+      ? clock
+      : '$clock${numbers.decimalSeparator}${tenths % 10}';
+}
 
 Future<void> showCompressionSample(
   BuildContext context,
@@ -70,14 +83,15 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
     final player = controller.active;
     final plan = controller.lease.plan;
     final edits = plan.video.settings.edits;
-    Widget picture = const Center(child: Text('Preparing playback…'));
+    Widget picture = Center(child: Text(context.tr('Loading preview…')));
     if (controller.unavailable) {
-      picture = const Center(
+      picture = Center(
         child: Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Comparison unavailable. You can return to Setup and '
-            'start the full conversion.',
+            context.tr(
+              'Comparison unavailable. You can still go back and convert the full video.',
+            ),
           ),
         ),
       );
@@ -93,8 +107,8 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
     }
     return Semantics(
       label: controller.side == CompressionSampleSide.original
-          ? 'Original range, matching display edits'
-          : 'Encoded compression sample',
+          ? context.tr('Original video with your edits')
+          : context.tr('Compressed sample'),
       child: AspectRatio(
         aspectRatio: plan.video.width / plan.video.height,
         child: ClipRect(
@@ -120,56 +134,69 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
       final attempt = lease.reviewed.source.input.attempt;
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Compression preview')
+          title: Text(context.tr('Compare a sample'))
               .nativeUiId(NativeUiIds.sampleRoute),
         ),
         body: PageContent(
           children: [
             Text(
-              'Source range ${mediaTimestamp(lease.plan.sourceStart)}–'
-              '${mediaTimestamp(lease.plan.sourceEnd)} seconds',
+              context.tr('Part shown: {0}–{1}', [
+                sampleTime(lease.plan.sourceStart, context.numbers),
+                sampleTime(lease.plan.sourceEnd, context.numbers),
+              ]),
             ).nativeUiId(NativeUiIds.input(attempt, 'sample-range')),
             const SizedBox(height: 12),
             _canvas(),
             const SizedBox(height: 12),
-            const Text(
-              'Approximate preview of this range. Other parts may look '
-              'different. The full conversion may have a different size and '
-              'may not meet a size target.',
+            Text(
+              context.tr(
+                'This sample is approximate. Other parts may look different, and the full video may have a different size or go over a size limit.',
+              ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Keep the app open. Leaving stops the sample; '
-              'returning never restarts it automatically.',
-            ),
+            if (generating ||
+                lease.state == CompressionSampleState.reviewed) ...[
+              Text(
+                context.tr(
+                  'Keep the app open while the sample is made. Leaving stops it.',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (lease.state == CompressionSampleState.reviewed)
               FilledButton(
                 onPressed: controller.originalReady && !controller.unavailable
                     ? () => controller.generate().ignore()
                     : null,
-                child: const Text('Generate sample'),
+                child: Text(context.tr('Create sample')),
               ).nativeUiId(NativeUiIds.input(attempt, 'sample-generate')),
             if (generating) ...[
               LinearProgressIndicator(value: lease.progress)
                   .nativeUiId(NativeUiIds.input(attempt, 'sample-progress')),
               Text(
-                'Generating sample: ${(lease.progress * 100).floor()}%',
+                context.tr('Creating sample… {0}%', [
+                  (lease.progress * 100).floor(),
+                ]),
               ).nativeUiId(NativeUiIds.input(attempt, 'sample-progress-text')),
               OutlinedButton(
                 onPressed: () => lease.cancel().ignore(),
-                child: const Text('Cancel sample'),
+                child: Text(context.tr('Cancel sample')),
               ).nativeUiId(NativeUiIds.input(attempt, 'sample-cancel')),
             ],
             if (lease.failure != null)
               Text(
                 lease.failure!.code == MediaError.canceled
-                    ? 'Sample canceled. Return to Setup to review again.'
-                    : lease.failure!.message,
+                    ? context.tr(
+                        'Sample canceled. To try again, go back and open Compare a sample.',
+                      )
+                    : context.trComposed(lease.failure!.message),
               ),
             if (output != null) ...[
               Text(
-                'Sample: ${output.bytes} bytes, '
-                '${mediaTimestamp(output.media.duration)} seconds',
+                context.tr('Sample: {0} · {1}', [
+                  mediaSize(output.bytes, context.numbers),
+                  sampleTime(output.media.duration, context.numbers),
+                ]),
               ).nativeUiId(NativeUiIds.input(attempt, 'sample-output')),
               Wrap(
                 spacing: 8,
@@ -179,8 +206,8 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
                     ChoiceChip(
                       label: Text(
                         side == CompressionSampleSide.original
-                            ? 'Original'
-                            : 'Sample',
+                            ? context.tr('Original')
+                            : context.tr('Sample'),
                       ),
                       selected: controller.side == side,
                       onSelected:
@@ -208,7 +235,9 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
                       : Icons.play_arrow,
                 ),
                 label: Text(
-                  controller.active!.value.isPlaying ? 'Pause' : 'Play range',
+                  controller.active!.value.isPlaying
+                      ? context.tr('Pause')
+                      : context.tr('Play'),
                 ),
               ).nativeUiId(
                 NativeUiIds.input(
@@ -222,7 +251,7 @@ class _CompressionSamplePageState extends State<CompressionSamplePage>
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Return to Setup'),
+              child: Text(context.tr('Done')),
             ).nativeUiId(NativeUiIds.input(attempt, 'sample-return')),
           ],
         ),

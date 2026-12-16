@@ -14,10 +14,12 @@ import 'package:video_converter/features/configure/audio_configure_page.dart';
 import 'package:video_converter/features/configure/choice_list.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/media_edit_controls.dart';
+import 'package:video_converter/features/configure/setup_section.dart';
 import 'package:video_converter/features/import/source_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/compression_preset.dart';
 import 'package:video_converter/media/media_engine.dart';
+import 'package:video_converter/shared/native_ui_ids.dart';
 
 import '../commerce_controller_test.dart'
     show FakeStore, FakeVerifier, fakeSelection;
@@ -147,11 +149,13 @@ void main() {
   ) async {
     await tester.pumpWidget(sourcePage());
     await tester.pumpAndSettle();
-    final button = find.widgetWithText(
-      OutlinedButton,
-      'Select several files · Pro',
+    final button = find.widgetWithText(ListTile, 'Select several files');
+    // The coral Pro chip marks the locked row, and the row keeps its Pro label.
+    expect(
+      find.descendant(of: button, matching: find.text('Pro')),
+      findsOneWidget,
     );
-    final callback = tester.widget<OutlinedButton>(button).onPressed!;
+    final callback = tester.widget<ListTile>(button).onTap!;
     callback();
     callback(); // A captured duplicate cannot open a second route/owner.
     await tester.pumpAndSettle();
@@ -187,7 +191,7 @@ void main() {
         MaterialApp(home: SourcePage(loadSession: () async => f.session)),
       );
       await tester.pumpAndSettle();
-      final option = find.text('Use a saved preset · Pro');
+      final option = find.text('Use a saved preset');
       await tester.scrollUntilVisible(option, 180);
       await tester.ensureVisible(option);
       await tester.pumpAndSettle();
@@ -216,7 +220,7 @@ void main() {
     (tester) async {
       await tester.pumpWidget(sourcePage());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Select several files · Pro'));
+      await tester.tap(find.text('Select several files'));
       await tester.pumpAndSettle();
       store.purchaseBarrier = Completer<void>();
       await beginCheckout(tester);
@@ -230,7 +234,14 @@ void main() {
       expect(f.session.features.allows(AppFeature.batch), isTrue);
       expect(
         find.descendant(
-          of: find.widgetWithText(OutlinedButton, 'Select several files · Pro'),
+          of: find.widgetWithText(ListTile, 'Select several files'),
+          matching: find.text('Pro'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Select several files'),
           matching: find.byIcon(Icons.library_add_outlined),
         ),
         findsOneWidget,
@@ -280,7 +291,9 @@ void main() {
       edits,
     );
     await settleMediaSetup(tester, f.session);
-    final locked = find.text('Save as preset · Pro');
+    final locked = find.widgetWithText(SetupActionRow, 'Presets');
+    expect(tester.widget<SetupActionRow>(locked).pro, isTrue);
+    expect(find.text('Save as preset · Pro'), findsNothing);
     await tester.ensureVisible(locked);
     await settleMediaSetup(tester, f.session);
     await tester.tap(locked);
@@ -303,6 +316,77 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'locked Compare a sample sits under Quality with a PRO badge and opens plans',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 8000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+      await tester.runAsync(() => f.session.acquire(InputKind.files));
+      var starts = 0;
+      await pumpMediaSetup(
+        tester,
+        f.session,
+        MaterialApp(
+          home: ConfigurePage(
+            session: f.session,
+            compression: true,
+            onStart: (_) async {
+              starts++;
+            },
+          ),
+        ),
+      );
+      final compare = find.text('Compare a sample');
+      expect(compare, findsOneWidget);
+      expect(find.text('Preview compression · Pro'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.ancestor(of: compare, matching: find.byType(TextButton)),
+          matching: find.byType(ProBadge),
+        ),
+        findsOneWidget,
+      );
+      // Directly under the Quality choices, above the Edit tools.
+      expect(
+        tester.getTopLeft(compare).dy,
+        greaterThan(tester.getBottomLeft(find.text('Higher quality')).dy),
+      );
+      expect(
+        tester.getTopLeft(compare).dy,
+        lessThan(tester.getTopLeft(find.byType(MediaEditControls)).dy),
+      );
+      final id = NativeUiIds.input(
+        f.session.source!.input.attempt,
+        'sample-open',
+      );
+      expect(find.bySemanticsIdentifier(id), findsOneWidget);
+      semantics.dispose();
+      // Locked options are single rows with the badge, not "· Pro" rows.
+      expect(find.text('Advanced video · Pro'), findsNothing);
+      expect(find.text('Use preset · Pro'), findsNothing);
+      for (final label in ['Advanced video', 'Presets']) {
+        expect(
+          tester
+              .widget<SetupActionRow>(
+                find.widgetWithText(SetupActionRow, label),
+              )
+              .pro,
+          isTrue,
+        );
+      }
+      await tester.tap(compare);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProPage), findsOneWidget);
+      await closePlans(tester, setup: true);
+      expect(starts, 0);
+      noMediaWork(1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final target in [AudioTarget.mp3, AudioTarget.m4a]) {
     testWidgets('locked WAV Back preserves $target and exact trim', (
       tester,
@@ -310,7 +394,22 @@ void main() {
       await prepareAudio(tester, target: target);
       final source = f.session.source;
       final formats = find.byType(ChoiceList<AudioTarget>);
-      await tester.tap(find.text('WAV · Pro'));
+      // The locked row carries the shared PRO badge, not a "Pro ·" prefix.
+      final wavItem = tester
+          .widget<ChoiceList<AudioTarget>>(formats)
+          .items
+          .singleWhere((item) => item.value == AudioTarget.wav);
+      expect(wavItem.badge, ChoiceBadge.pro);
+      expect(wavItem.description, 'Uncompressed, for editing');
+      expect(wavItem.unavailable, isNull);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey(AudioTarget.wav)),
+          matching: find.byType(ProBadge),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('WAV'));
       await tester.pumpAndSettle();
       expect(find.byType(ProPage), findsOneWidget);
       await closePlans(tester, setup: true);
@@ -331,12 +430,14 @@ void main() {
   ) async {
     await prepareAudio(tester, target: AudioTarget.m4a);
     final source = f.session.source;
-    for (final label in [
-      'Advanced audio · Pro',
-      'Use preset · Pro',
-      'Save as preset · Pro',
-    ]) {
-      await tester.tap(find.text(label));
+    // Locked items keep their plain label with a PRO badge.
+    for (final label in ['Advanced audio', 'Presets']) {
+      final row = find.byWidgetPredicate(
+        (widget) =>
+            widget is SetupActionRow && widget.label == label && widget.pro,
+      );
+      expect(row, findsOneWidget);
+      await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(ProPage), findsOneWidget);
       await closePlans(tester, setup: true);
@@ -364,7 +465,7 @@ void main() {
     (tester) async {
       await prepareAudio(tester, target: AudioTarget.m4a);
       final source = f.session.source;
-      await tester.tap(find.text('WAV · Pro'));
+      await tester.tap(find.text('WAV'));
       await tester.pumpAndSettle();
       store.purchaseBarrier = Completer<void>();
       await beginCheckout(tester);
@@ -374,7 +475,7 @@ void main() {
       await settleCheckout(tester);
       await closePlans(tester, setup: true);
       final formats = find.byType(ChoiceList<AudioTarget>);
-      expect(find.text('WAV · uncompressed PCM'), findsOneWidget);
+      expect(find.text('WAV'), findsOneWidget);
       expect(
         tester.widget<ChoiceList<AudioTarget>>(formats).selected,
         AudioTarget.m4a,
@@ -386,7 +487,7 @@ void main() {
       expect(f.session.source, same(source));
       noMediaWork(1);
       // A separate explicit format tap is still necessary after plan review.
-      await tester.tap(find.text('WAV · uncompressed PCM'));
+      await tester.tap(find.text('WAV'));
       await settleMediaSetup(tester, f.session);
       expect(
         tester.widget<ChoiceList<AudioTarget>>(formats).selected,
@@ -409,6 +510,8 @@ void main() {
         (item) => item.value == AudioTarget.wav,
       );
       expect(wav.unavailable, 'WAV is unavailable for this file or device');
+      // A capability the device cannot produce is not sold with a badge.
+      expect(wav.badge, isNull);
       formats.onChanged!(
         AudioTarget.wav,
       ); // Captured callback cannot bypass it.

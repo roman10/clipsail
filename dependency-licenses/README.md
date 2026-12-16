@@ -15,6 +15,7 @@ runtime graph or its upstream notices change.
 | --- | --- | --- |
 | `args` | 2.7.0 | [LICENSE](managed/args/LICENSE) |
 | `characters` | 1.4.1 | [LICENSE](managed/characters/LICENSE) |
+| `clock` | 1.1.3 | [LICENSE](managed/clock/LICENSE) |
 | `code_assets` | 1.2.1 | [LICENSE](managed/code_assets/LICENSE) |
 | `collection` | 1.19.1 | [LICENSE](managed/collection/LICENSE) |
 | `crypto` | 3.0.7 | [LICENSE](managed/crypto/LICENSE) |
@@ -23,9 +24,11 @@ runtime graph or its upstream notices change.
 | `ffmpeg_kit_next_flutter` | 9.0.0 | [LICENSE](managed/ffmpeg_kit_next_flutter/LICENSE), [LICENSE.GPLv3](managed/ffmpeg_kit_next_flutter/LICENSE.GPLv3) |
 | `ffmpeg_kit_next_flutter_platform_interface` | 0.3.0 | [LICENSE](managed/ffmpeg_kit_next_flutter_platform_interface/LICENSE) |
 | `flutter` | 0.0.0 | [Flutter SDK license](../LICENSES/Flutter-BSD-3-Clause.txt) |
+| `flutter_localizations` | 0.0.0 | [Flutter SDK license](../LICENSES/Flutter-BSD-3-Clause.txt) |
 | `flutter_web_plugins` | 0.0.0 | [Flutter SDK license](../LICENSES/Flutter-BSD-3-Clause.txt) |
 | `hooks` | 2.0.2 | [LICENSE](managed/hooks/LICENSE) |
 | `html` | 0.15.7 | [LICENSE](managed/html/LICENSE) |
+| `intl` | 0.20.3 | [LICENSE](managed/intl/LICENSE), [PATENTS](managed/intl/PATENTS) |
 | `jni` | 1.1.0 | [LICENSE](managed/jni/LICENSE) |
 | `jni_flutter` | 1.0.4+1 | [LICENSE](managed/jni_flutter/LICENSE) |
 | `jni_util` | 1.0.0 | [LICENSE](managed/jni_util/LICENSE) |

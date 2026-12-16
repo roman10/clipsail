@@ -29,15 +29,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Make smaller'), findsOneWidget);
-    expect(find.text('Convert to MP4'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Extract audio'), 180);
-    expect(find.text('Extract audio'), findsOneWidget);
+    // A failed load is an error, never first-run onboarding.
+    expect(find.text('Couldn’t open your Library'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Make smaller'), findsNothing);
+    expect(find.text('Add your first video'), findsNothing);
     expect(find.text('Recent'), findsNothing);
     expect(find.text('Home'), findsNothing);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Help and support'), findsOneWidget);
+    expect(find.text('Help topics'), findsOneWidget);
     await tester.tap(find.text('Queue'));
     await tester.pumpAndSettle();
     expect(
@@ -46,14 +47,14 @@ void main() {
     );
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Convert to MP4'), -180);
-    await tester.ensureVisible(find.text('Convert to MP4'));
-    await tester.tap(find.text('Convert to MP4'));
+    await tester.tap(find.text('Convert something new'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Choose one file'), findsOneWidget);
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SourcePage), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Make smaller'), findsOneWidget);
+    expect(find.text('Couldn’t open your Library'), findsOneWidget);
   });
 
   testWidgets('dark appearance retains labeled, accessible task targets', (
@@ -91,12 +92,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Extract audio'), 180);
-    await tester.ensureVisible(find.text('Extract audio'));
+    expect(find.text('Add your first video'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Convert something new'), 180);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Extract audio'));
+    await tester.tap(find.text('Convert something new'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Choose one file'), findsOneWidget);
+    await tester.tap(find.text('Photos & videos'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SourcePage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -133,7 +136,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Help and support'), findsOneWidget);
+          expect(find.text('Help topics'), findsOneWidget);
           // A fresh shell per appearance, so each audit starts on Library.
           await tester.pumpWidget(const SizedBox());
         }

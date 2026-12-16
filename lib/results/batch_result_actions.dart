@@ -159,3 +159,72 @@ class BatchResultActions extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// A completed result checked for a selected-results action. A null
+/// [selection] means it could not be verified and must not be selected.
+class ReviewedResult {
+  const ReviewedResult(this.job, this.selection, this.bytes, this.warning);
+  final JobRecord job;
+  final ReviewedResultSelection? selection;
+  final int bytes;
+  final String? warning;
+}
+
+/// Verifies each completed result (optionally only [jobIds]) and its saved
+/// name under one app-tools owner. Null when another operation owns app tools.
+Future<List<ReviewedResult>?> reviewCompletedResults(
+  ConverterSession session, {
+  Set<String>? jobIds,
+}) async {
+  final reviewed = <ReviewedResult>[];
+  var admitted = false;
+  await session.withAppTools(() async {
+    admitted = true;
+    final jobs = session.jobs.records
+        .where(
+          (job) =>
+              job.state == JobState.completed &&
+              (jobIds == null || jobIds.contains(job.id)),
+        )
+        .toList();
+    for (final job in jobs) {
+      try {
+        final artifact = await session.jobs.readResult(job.id);
+        final extension = artifact.result.file.path.split('.').last;
+        var name = ExportName.normalize('Converted-${job.id}', extension);
+        String? warning;
+        try {
+          final alias = await session.resultNames.read(
+            job.id,
+            artifact.resultSha256,
+          );
+          name = alias?.name ?? name;
+        } catch (_) {
+          warning = 'Saved name unavailable. Review the default name before exporting.';
+        }
+        reviewed.add(
+          ReviewedResult(
+            job,
+            ReviewedResultSelection(
+              jobId: job.id,
+              resultSha256: artifact.resultSha256,
+              name: name,
+            ),
+            artifact.result.bytes,
+            warning,
+          ),
+        );
+      } catch (_) {
+        reviewed.add(
+          ReviewedResult(
+            job,
+            null,
+            0,
+            'This result could not be verified. Review it separately.',
+          ),
+        );
+      }
+    }
+  });
+  return admitted ? reviewed : null;
+}

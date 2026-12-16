@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../l10n/number_style.dart';
 import '../../media/media_engine.dart';
 
 class TargetSizeInputFailure implements Exception {
@@ -8,17 +9,24 @@ class TargetSizeInputFailure implements Exception {
 }
 
 /// Decimal MB to exact whole bytes. Never round a requested cap upward.
+///
+/// Entry accepts exactly one decimal separator, either '.' or ',', whatever
+/// the app or device language, so "5.2" and "5,2" are the same size. Grouping
+/// separators are never accepted: "1,234.5" and "1.234,5" are rejected. A
+/// lone separator with a missing whole part (".5", ",5") or fraction ("5,")
+/// is accepted like the existing "." forms. Note "1,234" is therefore 1.234 MB,
+/// not 1234 MB.
 abstract final class TargetSize {
   static const maximumBytes = 9007199254740991;
   static int parse(String raw) {
     final text = raw.trim();
     if (text.length > 22 ||
-        !RegExp(r'^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$').hasMatch(text)) {
+        !RegExp(r'^(?:\d+(?:[.,]\d{0,6})?|[.,]\d{1,6})$').hasMatch(text)) {
       throw const TargetSizeInputFailure(
-        'Enter a positive size in MB, using a decimal point and up to six decimal places.',
+        'Enter a positive size in MB, with up to six decimal places.',
       );
     }
-    final pieces = text.split('.');
+    final pieces = text.replaceFirst(',', '.').split('.');
     final whole = int.tryParse(pieces.first.isEmpty ? '0' : pieces.first);
     final fraction = int.parse(
       (pieces.length == 1 ? '' : pieces[1]).padRight(6, '0'),
@@ -66,4 +74,8 @@ abstract final class TargetSize {
         .replaceFirst(RegExp(r'0+$'), '');
     return '${bytes ~/ 1000000}${fraction.isEmpty ? '' : '.$fraction'}';
   }
+
+  /// [mb] for a text field, written with the app language's separator.
+  static String field(int bytes, NumberStyle numbers) =>
+      numbers.decimal(mb(bytes));
 }

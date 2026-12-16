@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/app_theme.dart';
 import 'package:video_converter/features/configure/media_edit_controls.dart';
-import 'package:video_converter/features/configure/media_preview.dart';
+import 'package:video_converter/features/configure/trim_timeline.dart';
 import 'package:video_converter/media/media_engine.dart';
 import 'package:video_converter/shared/native_ui_ids.dart';
 import 'package:video_converter/shared/widgets/media_edit_summary.dart';
@@ -40,9 +40,13 @@ void main() {
                   builder: (context, setState) => ListView(
                     padding: const EdgeInsets.all(24),
                     children: [
-                      PreviewFilmstrip(
+                      TrimStrip(
                         frames: List.filled(6, pixel),
                         duration: const Duration(seconds: 12),
+                        value: const MediaEdits(),
+                        onChanged: null,
+                        showHandles: false,
+                        position: const Duration(seconds: 2),
                         onSeek: (at) => sought = at,
                       ),
                       MediaEditControls(
@@ -59,15 +63,32 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          final lastFrame = find.byKey(const ValueKey('preview-frame-5'));
-          await tester.ensureVisible(lastFrame);
+          // The playhead is a labeled semantic slider on the frame strip.
+          final playhead = find.semantics.byLabel('Playback position');
+          expect(playhead, findsOne);
+          expect(find.byKey(const ValueKey('preview-frame-5')), findsOneWidget);
+          tester.semantics.increase(playhead);
+          expect(sought, const Duration(seconds: 3));
+          tester.semantics.decrease(playhead);
+          expect(sought, const Duration(seconds: 1));
+          // Trim handles on the editor's own strip are semantic sliders too.
+          final startHandle = find.semantics.byLabel('Trim start');
+          expect(startHandle, findsOne);
+          tester.semantics.increase(startHandle);
           await tester.pumpAndSettle();
-          expect(
-            tester.getSemantics(lastFrame).label,
-            contains('Preview frame 6, seek to 0:10.000'),
+          expect(edits.trimStart, const Duration(seconds: 1));
+          tester.semantics.decrease(startHandle);
+          await tester.pumpAndSettle();
+          expect(edits.isIdentity, isTrue);
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(
+            tester,
+            meetsGuideline(
+              platform == TargetPlatform.android
+                  ? androidTapTargetGuideline
+                  : iOSTapTargetGuideline,
+            ),
           );
-          await tester.tap(lastFrame);
-          expect(sought, const Duration(seconds: 10));
           final reset = find.widgetWithText(TextButton, 'Reset edits');
           Future<void> auditReset({required bool enabled}) async {
             await tester.ensureVisible(reset);

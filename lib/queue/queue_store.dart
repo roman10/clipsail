@@ -58,4 +58,19 @@ class QueueStore {
     _writes = work.catchError((Object _) {});
     return work;
   }
+
+  /// Removes only the committed queue record, after the same revision check as
+  /// a save. Jobs, results, inputs and export journals live elsewhere.
+  Future<void> clear({required int expectedRevision}) {
+    final work = _writes.then((_) async {
+      final previous = await load();
+      if (previous == null) return;
+      if (previous.revision != expectedRevision) {
+        throw StateError('Stale queue revision');
+      }
+      await _file.delete();
+    });
+    _writes = work.catchError((Object _) {});
+    return work;
+  }
 }

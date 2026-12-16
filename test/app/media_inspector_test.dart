@@ -317,9 +317,12 @@ void main() {
     final result = ResultController(fixture.session, controller.jobId);
     await tester.runAsync(result.load);
     await tester.pumpWidget(MaterialApp(home: ResultView(controller: result)));
-    await tester.scrollUntilVisible(find.text('Details'), 300);
+    final details = find.widgetWithText(ListTile, 'Media details');
+    await tester.scrollUntilVisible(details, 300);
+    await tester.pump();
+    expect(details.hitTestable(), findsOneWidget);
     await tester.runAsync(() async {
-      await tester.tap(find.text('Details'));
+      await tester.tap(details);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       final inspector = tester

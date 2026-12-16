@@ -8,7 +8,21 @@ import '../media/media_types.dart';
 /// before creating another. Leave metadata headroom and recheck actual space.
 class StorageBudget {
   static const reserveBytes = 16 * 1024 * 1024;
-  static int conversionBytes(Duration duration, int bitrate) {
+
+  /// Multiple of the planned payload reserved before an audio conversion.
+  /// Audio encoders honour the requested bitrate.
+  static const audioPayloadFactor = 2;
+
+  /// Multiple reserved before a video conversion. Phone hardware encoders
+  /// treat the bitrate as a soft target; retained measurements reach 2.62x the
+  /// estimate (about 2.7x the bare payload), so two times could under-reserve.
+  static const videoPayloadFactor = 3;
+
+  static int conversionBytes(
+    Duration duration,
+    int bitrate, {
+    int payloadFactor = audioPayloadFactor,
+  }) {
     if (duration.inMicroseconds <= 0 || bitrate <= 0) {
       throw const MediaFailure(MediaError.unsupportedProfile);
     }
@@ -17,7 +31,8 @@ class StorageBudget {
             BigInt.from(7999999)) ~/
         BigInt.from(8000000);
     final required =
-        payload * BigInt.two + BigInt.from(2 * 1024 * 1024 + reserveBytes);
+        payload * BigInt.from(payloadFactor) +
+        BigInt.from(2 * 1024 * 1024 + reserveBytes);
     if (required > BigInt.from(0x7fffffffffffffff)) {
       throw const MediaFailure(MediaError.unsupportedProfile);
     }

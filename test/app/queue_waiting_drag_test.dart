@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/feature_policy.dart';
 import 'package:video_converter/features/queue/queue_page.dart';
+import 'package:video_converter/features/queue/queue_row.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/job_record.dart';
 import 'package:video_converter/media/media_engine.dart';
@@ -58,10 +59,13 @@ List<String> _waiting(_Queue p) => p.fixture.session.queue.record!.members
     .toList();
 Finder _row(String id) => find.byKey(ValueKey('queue-member-$id'));
 Finder _handle(String id) => find.byKey(ValueKey('queue-drag-$id'));
-Finder _earlier(String id) => find.descendant(
-  of: _row(id),
-  matching: find.widgetWithText(TextButton, 'Move earlier'),
-);
+Finder _earlier(String id) =>
+    find.widgetWithText(PopupMenuItem<QueueRowAction>, 'Move earlier');
+Future<void> _openMenu(WidgetTester tester, String id) async {
+  await tester.longPress(_row(id));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _wait(WidgetTester tester, bool Function() ready) async {
   for (var i = 0; i < 300; i++) {
     await tester.runAsync(
@@ -181,12 +185,12 @@ void main() {
         try {
           await _mount(tester, p, platform, narrow: true);
           await tester.scrollUntilVisible(
-            _earlier(p.waiting.last),
+            _row(p.waiting.last),
             180,
             scrollable: find.byType(Scrollable),
             maxScrolls: 60,
           );
-          await tester.ensureVisible(_earlier(p.waiting.last));
+          await tester.ensureVisible(_row(p.waiting.last));
           await tester.pump();
           expect(tester.getSize(_handle(p.waiting.last)), const Size(48, 48));
           final semantics = tester.widget<Semantics>(
@@ -201,6 +205,7 @@ void main() {
             semantics.properties.hint,
             contains('Move earlier and Move later'),
           );
+          await _openMenu(tester, p.waiting.last);
           await tester.tap(_earlier(p.waiting.last));
           await _durable(tester, p, [p.waiting[0], p.waiting[2], p.waiting[1]]);
           expect(p.fixture.engine.videoCount, 0);
@@ -246,10 +251,15 @@ void main() {
               .enabled,
           isFalse,
         );
+        await _openMenu(tester, p.waiting[1]);
         expect(
-          tester.widget<TextButton>(_earlier(p.waiting[1])).onPressed,
-          isNull,
+          tester
+              .widget<PopupMenuItem<QueueRowAction>>(_earlier(p.waiting[1]))
+              .enabled,
+          isFalse,
         );
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
         expect(p.fixture.session.queue.record!.revision, revision);
         release.complete();
         await owner;

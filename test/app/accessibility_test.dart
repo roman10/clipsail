@@ -6,11 +6,11 @@ import 'package:video_converter/app/app_theme.dart';
 import 'package:video_converter/app/conversion_task.dart';
 import 'package:video_converter/diagnostics/diagnostic_controller.dart';
 import 'package:video_converter/diagnostics/diagnostic_page.dart';
-import 'package:video_converter/diagnostics/diagnostic_report.dart';
 import 'package:video_converter/diagnostics/diagnostic_store.dart';
 import 'package:video_converter/features/configure/audio_configure_page.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
+import 'package:video_converter/features/help/contact_support_page.dart';
 import 'package:video_converter/features/help/help_page.dart';
 import 'package:video_converter/features/help/privacy_page.dart';
 import 'package:video_converter/features/import/source_page.dart';
@@ -18,6 +18,7 @@ import 'package:video_converter/features/library/library_page.dart';
 import 'package:video_converter/features/queue/shell_queue_page.dart';
 import 'package:video_converter/features/results/result_controller.dart';
 import 'package:video_converter/features/results/result_page.dart';
+import 'package:video_converter/features/settings/open_source_page.dart';
 import 'package:video_converter/features/settings/settings_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/platform/processing_notifications.dart';
@@ -44,10 +45,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final task = tester.getSemantics(find.text('Convert to MP4'));
-        expect(task.getSemanticsData().flagsCollection.isButton, isTrue);
-        expect(task.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-        tester.semantics.tap(find.semantics.byLabel(RegExp('^Convert to MP4')));
+        // A failed load is an error state, not onboarding.
+        expect(find.text('Add your first video'), findsNothing);
+        final retry = tester.getSemantics(find.text('Try again'));
+        expect(retry.getSemanticsData().flagsCollection.isButton, isTrue);
+        expect(retry.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        tester.semantics.tap(
+          find.semantics.byLabel(RegExp('^Convert something new')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Files'));
         await tester.pumpAndSettle();
         expect(
           find.textContaining('File access could not be prepared.'),
@@ -205,7 +212,7 @@ void main() {
                 await mount(library());
                 expect(
                   tester
-                      .getSemantics(find.text('Add your first video'))
+                      .getSemantics(find.text('What do you want to make?'))
                       .getSemanticsData()
                       .flagsCollection
                       .isHeader,
@@ -270,7 +277,7 @@ void main() {
                   ),
                 );
                 await audit('Audio choices');
-                final mp3 = find.text('MP3 · widely supported');
+                final mp3 = find.text('MP3');
                 await tester.scrollUntilVisible(
                   mp3,
                   -160,
@@ -338,14 +345,12 @@ void main() {
                   ),
                 );
                 await audit('Settings');
-                await mount(
-                  HelpPage(
-                    onSupportReport: () {},
-                    loadEnvironment: () async =>
-                        const DiagnosticEnvironment('ios', '17.0', '1.0', '1'),
-                  ),
-                );
-                await audit('Help');
+                await mount(const HelpPage());
+                await audit('Help topics');
+                await mount(const ContactSupportPage());
+                await audit('Contact support');
+                await mount(const OpenSourcePage());
+                await audit('Open source');
                 await mount(const PrivacyPage());
                 await audit('Privacy');
                 await mount(

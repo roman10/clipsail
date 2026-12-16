@@ -116,7 +116,7 @@ void main() {
               find.descendant(
                 of: target,
                 matching: find.text(
-                  '1 ready · 1 blocked · ≈ ${mediaSize(video.estimatedBytes)} for ready files',
+                  '1 ready · 1 blocked · from ${mediaSize(video.estimatedBytes)} for ready files',
                 ),
               ),
               findsOneWidget,

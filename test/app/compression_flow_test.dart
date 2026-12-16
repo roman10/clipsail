@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/converter_app.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
+import 'package:video_converter/features/configure/media_edit_controls.dart';
 import 'package:video_converter/features/configure/setup_bar.dart';
+import 'package:video_converter/features/configure/setup_section.dart';
 import 'package:video_converter/features/processing/job_labels.dart';
+import 'package:video_converter/features/queue/now_card.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/compression_preset.dart';
 import 'package:video_converter/jobs/job_record.dart';
@@ -40,6 +43,7 @@ void main() {
     expect(job.state, JobState.completed);
     expect(job.compressionPreset, CompressionPreset.higherQuality);
     expect(jobLabel(job), 'Video compression · Higher quality');
+    expect(jobTaskLabel(job), 'Make smaller · Higher quality');
     expect(
       fixture.session.preferredCompressionPreset,
       CompressionPreset.higherQuality,
@@ -102,16 +106,36 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Balanced'), 200);
+      await revealMediaSetup(tester, find.text('Balanced'));
       expect(find.text('Balanced'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.textContaining('already compact'),
-        200,
-      );
+      await revealMediaSetup(tester, find.textContaining('already compact'));
       await tester.pumpAndSettle();
       expect(find.textContaining('already compact'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Smaller'), -200);
-      await tester.ensureVisible(find.text('Smaller'));
+      // The warning is a notice right after the choices, before the edits,
+      // and the bar no longer claims the file gets smaller.
+      expect(
+        find.descendant(
+          of: find.byType(SetupNotice),
+          matching: find.textContaining('already compact'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.byType(SetupNotice)).dy,
+        greaterThan(tester.getTopLeft(find.text('Higher quality')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.byType(SetupNotice)).dy,
+        lessThan(tester.getTopLeft(find.byType(MediaEditControls)).dy),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SetupBar),
+          matching: find.text('May not get smaller · estimate'),
+        ),
+        findsOneWidget,
+      );
+      await revealMediaSetup(tester, find.text('Smaller'), delta: -200);
       await tester.pumpAndSettle();
       await settleMediaSetup(tester, fixture.session);
       expect(fixture.session.isBusy, isFalse);
@@ -124,8 +148,7 @@ void main() {
       await tester.tap(find.text('Smaller'));
       await tester.pumpAndSettle();
       final start = find.widgetWithText(FilledButton, 'Make smaller');
-      await tester.scrollUntilVisible(start, 200);
-      await tester.ensureVisible(start);
+      expect(start.hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
       await settleMediaSetup(tester, fixture.session);
       expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
@@ -207,8 +230,10 @@ void main() {
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Make room for more.'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Higher quality'), 200);
+      expect(find.byType(ConfigurePage), findsOneWidget);
+      await revealMediaSetup(tester, find.text('Higher quality'));
+      // The decision comes first: no tagline heading above Quality.
+      expect(setupHeadings(tester).first, 'Quality');
       expect(find.text('Higher quality'), findsOneWidget);
       expect(fixture.engine.videoCount, 0);
       await tester.pumpWidget(const SizedBox());
@@ -260,21 +285,19 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(ValueKey(preset)),
-            matching: find.text('≈ ${mediaSize(estimate(preset))}'),
+            matching: find.text('From ${mediaSize(estimate(preset))}'),
           ),
           findsOneWidget,
         );
       }
       // The test source is four bytes, so no saving is claimed.
-      expect(
-        find.text(
-          estimateSummary(
-            estimated: estimate(CompressionPreset.balanced),
-            original: source.input.bytes,
-          ),
-        ),
-        findsOneWidget,
-      );
+      String range(CompressionPreset preset) =>
+          '≈ ${mediaSizeRange(estimate(preset), (estimate(preset) * videoEstimateUpperFactor).ceil())}';
+      Finder bar(String text) =>
+          find.descendant(of: find.byType(SetupBar), matching: find.text(text));
+      expect(bar(range(CompressionPreset.balanced)), findsOneWidget);
+      expect(bar('${mediaSize(source.input.bytes)} →'), findsOneWidget);
+      expect(bar('May not get smaller · estimate'), findsOneWidget);
       expect(
         estimate(CompressionPreset.smaller),
         isNot(estimate(CompressionPreset.balanced)),
@@ -291,15 +314,7 @@ void main() {
       expect(find.text('Smaller').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Smaller'));
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          estimateSummary(
-            estimated: estimate(CompressionPreset.smaller),
-            original: source.input.bytes,
-          ),
-        ),
-        findsOneWidget,
-      );
+      expect(bar(range(CompressionPreset.smaller)), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

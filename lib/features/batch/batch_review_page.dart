@@ -16,6 +16,7 @@ import '../configure/media_edit_controls.dart';
 import '../queue/queue_page.dart';
 import 'batch_plan.dart';
 import '../configure/output_changes.dart';
+import '../../l10n/app_strings.dart';
 
 class BatchReviewPage extends StatefulWidget {
   const BatchReviewPage({super.key, required this.session, required this.task});
@@ -99,7 +100,7 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
     canPop: !_preparing,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Review batch')
+        title: Text(context.tr('Review batch'))
             .nativeUiId(NativeUiIds.batchReviewRoute),
       ),
       body: SafeArea(
@@ -107,16 +108,18 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
           future: _capabilities,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const Center(
+              return Center(
                 child: Text(
-                  'Conversion capabilities could not be checked. Go back and try again.',
+                  context.tr(
+                    'Conversion capabilities could not be checked. Go back and try again.',
+                  ),
                 ),
               );
             }
             if (!snapshot.hasData) {
-              return const Center(
+              return Center(
                 child: CircularProgressIndicator(
-                  semanticsLabel: 'Checking batch compatibility',
+                  semanticsLabel: context.tr('Checking batch compatibility'),
                 ),
               );
             }
@@ -135,27 +138,37 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
             final ready =
                 selected.isNotEmpty && selected.every((p) => p.isReady);
             final total = selected.fold(0, (sum, p) => sum + p.estimatedBytes);
+            final totalMax = selected.fold(
+              0,
+              (sum, p) => sum + p.estimatedMaxBytes,
+            );
             return PageContent(
               children: [
                 Text(
-                  'Review every file.',
+                  context.tr('Review every file.'),
                   style: Theme.of(context).textTheme.headlineLarge,
                 ),
                 Text(
                   _preset == null
-                      ? widget.task.label
-                      : 'Use preset ${_preset!.name}',
+                      ? context.tr(widget.task.label)
+                      : context.tr('Use preset {0}', [
+                          _preset!.displayName(AppStrings.of(context)),
+                        ]),
                 ),
-                const Text(
-                  'Only checked, ready files are queued. Blocked files stay visible. Your originals remain unchanged.',
+                Text(
+                  context.tr(
+                    'Only checked, ready files are queued. Blocked files stay visible. Your originals remain unchanged.',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 FutureBuilder<PresetCatalog>(
                   future: _catalog,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
-                      return const Text(
-                        'Saved presets could not be read. The task settings remain available.',
+                      return Text(
+                        context.tr(
+                          'Saved presets could not be read. The task settings remain available.',
+                        ),
                       );
                     }
                     if (!snapshot.hasData ||
@@ -164,18 +177,22 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                     }
                     return DropdownButtonFormField<String>(
                       initialValue: _preset?.id ?? '',
-                      decoration: const InputDecoration(
-                        labelText: 'Use a saved preset for this batch',
+                      decoration: InputDecoration(
+                        labelText: context.tr(
+                          'Use a saved preset for this batch',
+                        ),
                       ),
                       items: [
-                        const DropdownMenuItem(
+                        DropdownMenuItem(
                           value: '',
-                          child: Text('Task settings'),
+                          child: Text(context.tr('Task settings')),
                         ),
                         ...snapshot.requireData.presets.map(
                           (preset) => DropdownMenuItem(
                             value: preset.id,
-                            child: Text(preset.name),
+                            child: Text(
+                              preset.displayName(AppStrings.of(context)),
+                            ),
                           ),
                         ),
                       ],
@@ -191,13 +208,16 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                 ),
                 if (_preset != null)
                   Text(
-                    'Preset: ${_preset!.name}. Its requested settings are checked for each file. Choose Task settings to edit individual files.',
+                    context.tr(
+                      'Preset: {0}. Its requested settings are checked for each file. Choose Task settings to edit individual files.',
+                      [_preset!.displayName(AppStrings.of(context))],
+                    ),
                   ),
                 if (_preset == null && widget.task == ConversionTask.compress)
                   DropdownButtonFormField<CompressionPreset>(
                     initialValue: _quality,
-                    decoration: const InputDecoration(
-                      labelText: 'Quality for selected videos',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Quality for selected videos'),
                     ),
                     items: CompressionPreset.values
                         .map(
@@ -212,8 +232,8 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                 if (_preset == null && widget.task == ConversionTask.audio)
                   DropdownButtonFormField<AudioTarget>(
                     initialValue: _target,
-                    decoration: const InputDecoration(
-                      labelText: 'Audio format',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Audio format'),
                     ),
                     items: AudioTarget.values
                         .map(
@@ -238,12 +258,24 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                             contentPadding: EdgeInsets.zero,
                             title: Text(
                               plan.source.input.displayName ??
-                                  'File ${plans.indexOf(plan) + 1}',
+                                  context.tr('File {0}', [
+                                    plans.indexOf(plan) + 1,
+                                  ]),
                             ),
                             subtitle: Text(
                               plan.isReady
-                                  ? 'Ready · about ${mediaSize(plan.estimatedBytes)}'
-                                  : 'Blocked · ${plan.blockedReason}',
+                                  ? context.tr('Ready · about {0}', [
+                                      mediaSizeRange(
+                                        plan.estimatedBytes,
+                                        plan.estimatedMaxBytes,
+                                        context.numbers,
+                                      ),
+                                    ])
+                                  : context.tr('Blocked · {0}', [
+                                      context.trComposed(
+                                        plan.blockedReason ?? '',
+                                      ),
+                                    ]),
                             ),
                             value: _selected.contains(
                               plan.source.input.attempt,
@@ -269,6 +301,7 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                             mediaSummary(
                               plan.source.media,
                               plan.source.input.bytes,
+                              context.numbers,
                             ),
                           ),
                           if (plan.video case final video?)
@@ -279,7 +312,7 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                           if (_preset == null)
                             ExpansionTile(
                               tilePadding: EdgeInsets.zero,
-                              title: const Text('Edits for this file'),
+                              title: Text(context.tr('Edits for this file')),
                               children: [
                                 MediaEditControls(
                                   inputAttempt: plan.source.input.attempt,
@@ -310,27 +343,45 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                 for (final issue in widget.session.acquisitionIssues)
                   ListTile(
                     leading: const Icon(Icons.info_outline),
-                    title: const Text('Import needs attention'),
-                    subtitle: Text(issue),
+                    title: Text(context.tr('Import needs attention')),
+                    subtitle: Text(context.trComposed(issue)),
                   ),
                 const SizedBox(height: 16),
                 Text(
-                  '${selected.length} selected · estimated results ${mediaSize(total)}',
+                  context.tr('{0} selected · estimated results {1}', [
+                    selected.length,
+                    mediaSizeRange(total, totalMax, context.numbers),
+                  ]),
                 ),
                 Text(
-                  'Allow about ${mediaSize(BatchPlan.requiredSpace(selected))} of private space for retained results, temporary work and safety headroom.',
+                  context.tr(
+                    'Allow about {0} of private space for retained results, temporary work and safety headroom.',
+                    [
+                      mediaSize(
+                        BatchPlan.requiredSpace(selected),
+                        context.numbers,
+                      ),
+                    ],
+                  ),
                 ),
                 FutureBuilder<int>(
                   future: _space,
                   builder: (context, capacity) => Text(
                     capacity.hasData
-                        ? '${mediaSize(capacity.requireData)} available when review opened. Space is checked again before admission and each encode.'
-                        : 'Available space will be checked before these jobs are admitted.',
+                        ? context.tr(
+                            '{0} available when review opened. Space is checked again before admission and each encode.',
+                            [mediaSize(capacity.requireData, context.numbers)],
+                          )
+                        : context.tr(
+                            'Available space will be checked before these jobs are admitted.',
+                          ),
                   ),
                 ),
                 if (!ready)
-                  const Text(
-                    'Select at least one ready file and uncheck any blocked file before continuing.',
+                  Text(
+                    context.tr(
+                      'Select at least one ready file and uncheck any blocked file before continuing.',
+                    ),
                   ),
                 if (_error != null)
                   Text(
@@ -346,12 +397,14 @@ class _BatchReviewPageState extends State<BatchReviewPage> {
                       : () => _prepare(selected),
                   child: Text(
                     _preparing
-                        ? 'Preparing queue…'
-                        : 'Add ${selected.length} to queue',
+                        ? context.tr('Preparing queue…')
+                        : context.tr('Add {0} to queue', [selected.length]),
                   ),
                 ).nativeUiId(NativeUiIds.batchAddToQueue),
-                const Text(
-                  'You will tap Start on the queue. Reviewing or importing never starts a conversion.',
+                Text(
+                  context.tr(
+                    'You will tap Start on the queue. Reviewing or importing never starts a conversion.',
+                  ),
                 ),
               ],
             );

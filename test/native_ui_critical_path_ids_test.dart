@@ -351,7 +351,7 @@ void main() {
             );
             expect(
               node(tester, id('generate')).getSemanticsData().label,
-              'Generate sample',
+              'Create sample',
             );
             expect(
               node(
@@ -360,10 +360,7 @@ void main() {
               ).getSemanticsData().hasAction(SemanticsAction.tap),
               isTrue,
             );
-            expect(
-              node(tester, id('return')).getSemanticsData().label,
-              'Return to Setup',
-            );
+            expect(node(tester, id('return')).getSemanticsData().label, 'Done');
             expect(fixture.engine.sampleCount, 0);
             final generate = node(tester, id('generate'));
             generate.owner!.performAction(generate.id, SemanticsAction.tap);
@@ -391,10 +388,7 @@ void main() {
               ).getSemanticsData().hasAction(SemanticsAction.tap),
               isTrue,
             );
-            expect(
-              node(tester, id('play')).getSemanticsData().label,
-              'Play range',
-            );
+            expect(node(tester, id('play')).getSemanticsData().label, 'Play');
             final seek = node(tester, id('seek')).getSemanticsData();
             expect(seek.value, contains('seconds in range'));
             expect(seek.hasAction(SemanticsAction.increase), isTrue);

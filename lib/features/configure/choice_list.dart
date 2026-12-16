@@ -1,11 +1,17 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_strings.dart';
 import '../../shared/adaptive.dart';
 import '../../shared/widgets/page_heading.dart';
+import 'setup_section.dart' show ProBadge;
 
 /// How rows behave: choose one value and keep it, or open a destination.
 enum ChoiceStyle { select, action }
+
+/// A short marker after a row's title: a tonal "Recommended" label or the
+/// filled PRO badge used for locked actions.
+enum ChoiceBadge { recommended, pro }
 
 class ChoiceItem<T> {
   const ChoiceItem({
@@ -15,10 +21,14 @@ class ChoiceItem<T> {
     this.detail,
     this.icon,
     this.unavailable,
+    this.badge,
   });
   final T value;
   final String title;
   final String? description;
+
+  /// Shown inline after the title and read with it ("Recommended", "Pro").
+  final ChoiceBadge? badge;
 
   /// A short trailing value such as an estimated size.
   final String? detail;
@@ -93,6 +103,27 @@ class ChoiceList<T> extends StatelessWidget {
     ),
   );
 
+  /// The title with its badge. The badge wraps under a long title at large
+  /// text sizes or narrow widths instead of squeezing it.
+  Widget _title(ChoiceItem<T> item, Widget title, {required bool selected}) =>
+      switch (item.badge) {
+        null => title,
+        final badge => Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            title,
+            switch (badge) {
+              ChoiceBadge.pro => const ProBadge(),
+              ChoiceBadge.recommended => _RecommendedBadge(
+                onSelectedCard: selected,
+              ),
+            },
+          ],
+        ),
+      };
+
   Widget _card(BuildContext context, ChoiceItem<T> item) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -152,11 +183,15 @@ class ChoiceList<T> extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: foreground,
+                        _title(
+                          item,
+                          Text(
+                            item.title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: foreground,
+                            ),
                           ),
+                          selected: selected,
                         ),
                         if (description != null)
                           Text(
@@ -229,13 +264,17 @@ class ChoiceList<T> extends StatelessWidget {
                 color: enabled ? scheme.primary : scheme.onSurfaceVariant,
               ),
             ),
-      title: Text(
-        item.title,
-        maxLines: 4,
-        style: theme.textTheme.titleMedium?.copyWith(
-          color: scheme.onSurface,
-          fontWeight: FontWeight.w600,
+      title: _title(
+        item,
+        Text(
+          item.title,
+          maxLines: 4,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: scheme.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
         ),
+        selected: false,
       ),
       subtitle: description == null && !(stacked && item.detail != null)
           ? null
@@ -271,6 +310,38 @@ class ChoiceList<T> extends StatelessWidget {
             )
           : null,
       onTap: enabled ? () => onChanged!(item.value) : null,
+    );
+  }
+}
+
+/// Tonal "Recommended" label. On a selected card, whose fill is already the
+/// secondary container, it switches to the surface so its shape stays
+/// visible. Both pairs keep text contrast at or above 4.5:1.
+class _RecommendedBadge extends StatelessWidget {
+  const _RecommendedBadge({required this.onSelectedCard});
+  final bool onSelectedCard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: onSelectedCard ? scheme.surface : scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: Text(
+          context.tr('Recommended'),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: onSelectedCard
+                ? scheme.primary
+                : scheme.onSecondaryContainer,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 }

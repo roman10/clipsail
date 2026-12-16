@@ -265,6 +265,55 @@ void main() {
       expect(queue.record!.count(QueueMemberState.removed), 1);
     },
   );
+  test(
+    'restoreRemoved returns a removed member to its original place',
+    () async {
+      final original = ids();
+      await queue.create('batch-undo', original);
+      await queue.removeWaiting(original[1]);
+      expect(queue.record!.count(QueueMemberState.removed), 1);
+      await expectLater(
+        queue.restoreRemoved(original[1], queueId: 'other-queue'),
+        throwsStateError,
+      );
+      await queue.restoreRemoved(original[1], queueId: 'batch-undo');
+      expect(queue.record!.members.map((m) => m.jobId), original);
+      expect(queue.record!.count(QueueMemberState.waiting), 3);
+      expect((await queueStore.load())!.toJson(), queue.record!.toJson());
+      await expectLater(queue.restoreRemoved(original[1]), throwsStateError);
+      await queue.start();
+      expect(jobs.order, original);
+    },
+  );
+  test('restoreRemoved refuses a completed or unknown job', () async {
+    final original = ids();
+    await queue.create('batch-undo-guard', original);
+    await queue.start();
+    await expectLater(queue.restoreRemoved(original.first), throwsStateError);
+    await expectLater(queue.restoreRemoved('missing-job-id'), throwsStateError);
+  });
+  test(
+    'clearFinished removes only the queue record and only when idle',
+    () async {
+      final original = ids();
+      await queue.create('batch-clear', original);
+      await expectLater(queue.clearFinished(), throwsStateError);
+      expect(queue.record, isNotNull);
+      await queue.start();
+      var notified = 0;
+      queue.addListener(() => notified++);
+      await queue.clearFinished();
+      expect(queue.record, isNull);
+      expect(notified, 1);
+      expect(await queueStore.load(), isNull);
+      expect(jobs.retainedRecords.length, 3);
+      await queue.initialize();
+      expect(queue.record, isNull);
+      // A new queue can be created afterwards.
+      await queue.create('batch-after-clear', original);
+      expect(queue.record!.revision, 0);
+    },
+  );
   test('restore does not restart a running member or replay any job', () async {
     await queue.create('batch-four', ids());
     final old = queue.record!;

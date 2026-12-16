@@ -240,10 +240,10 @@ class Phase2EditedResultV2UiTest {
     }
     private fun enterFiles() {
         library()
-        if (has("Add your first video")) {
+        if (has("What do you want to make?")) {
             check(actions("Browse files").size == 1) { "First-run Files entry missing" }
             val frame = stablePickerAction("Browse files")
-            check(has("Add your first video"))
+            check(has("What do you want to make?"))
             assertTrue(device.click(frame.centerX(), frame.centerY()))
         } else {
             check(actions("Browse files").isEmpty()) { "Mixed first-run/saved Library state" }
@@ -368,12 +368,12 @@ class Phase2EditedResultV2UiTest {
         assertPriorJobs(); return job
     }
     private fun inspector() {
-        action("Details").click(); await("Media details") { ownForeground(); has("Media details") }
+        action("Media details").click(); await("Media details") { ownForeground(); has("Media details") }
         measured("Duration: 2.000 s"); measured("Video 1 codec: h264")
         measured("Video 1 dimensions: 240 × 320 pixels (encoded)"); measured("Video 1 frame rate: 30.0 fps")
         measured("Audio: None"); capture("inspector-measured-two-second-portrait-silent")
         // Deliberately no Original scrolling or extra inspector actions in this slice.
-        checkpoint("inspectedOutput"); device.pressBack(); await("Return to Result") { ownForeground(); has("Your video is ready.") }
+        checkpoint("inspectedOutput"); device.pressBack(); await("Return to Result") { ownForeground(); has("Open video") }
     }
     private fun checkpoint(stage: String) {
         require(stage in stages); assertPriorJobs()
@@ -401,7 +401,7 @@ class Phase2EditedResultV2UiTest {
     @Test fun currentFilesEntryFreeEditExplicitStartMeasuredResultAndDoneEquivalentToLibraryV2() {
         pickExistingFixture(); reviewedSetup(); verifyNewResult()
         await("Actual completed processing UI") { ownForeground(); has("Conversion complete") && actions("View result").size == 1 }
-        action("View result").click(); await("Current verified Result") { ownForeground(); has("Your video is ready.") }
+        action("View result").click(); await("Current verified Result") { ownForeground(); has("Open video") }
         action("Open video") // Presence only: never launch platform viewer.
         capture("new-current-result-before-inspector"); checkpoint("committedResult")
         inspector()

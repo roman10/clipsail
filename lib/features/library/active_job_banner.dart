@@ -7,6 +7,7 @@ import '../../jobs/job_record.dart';
 import '../../queue/queue_record.dart';
 import '../processing/job_labels.dart';
 import 'library_model.dart';
+import '../../l10n/app_strings.dart';
 
 /// Active or waiting work. Navigation only: never starts or continues a queue.
 class ActiveJobBanner extends StatelessWidget {
@@ -18,15 +19,15 @@ class ActiveJobBanner extends StatelessWidget {
   final ConverterSession session;
   final VoidCallback? onOpen;
 
-  String _title(JobRecord? job) {
-    if (job == null) return 'Preparing conversion';
+  String _title(BuildContext context, JobRecord? job) {
+    if (job == null) return context.tr('Preparing conversion');
     final label = session.inputDisplayName(job);
-    if (label == null) return jobLabel(job);
+    if (label == null) return jobLabel(job, AppStrings.of(context));
     return isAudioJob(job)
-        ? 'Extracting audio from $label'
+        ? context.tr('Extracting audio from {0}', [label])
         : isCompressionJob(job)
-        ? 'Making $label smaller'
-        : 'Converting $label';
+        ? context.tr('Making {0} smaller', [label])
+        : context.tr('Converting {0}', [label]);
   }
 
   @override
@@ -54,13 +55,15 @@ class ActiveJobBanner extends StatelessWidget {
         ? math.min(.99, session.jobs.progress)
         : null;
     final title = !active
-        ? '$waiting ${waiting == 1 ? 'file' : 'files'} waiting'
+        ? waiting == 1
+              ? context.tr('1 file waiting')
+              : context.tr('{0} files waiting', [waiting])
         : canceling
-        ? 'Stopping safely…'
-        : _title(job);
+        ? context.tr('Stopping safely…')
+        : _title(context, job);
     return Material(
       key: const ValueKey('active-job'),
-      color: colors.surfaceContainerHigh,
+      color: colors.inverseSurface,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
@@ -68,7 +71,7 @@ class ActiveJobBanner extends StatelessWidget {
         child: InkWell(
           onTap: onOpen,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
             child: Row(
               children: [
                 Expanded(
@@ -77,15 +80,21 @@ class ActiveJobBanner extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: text.titleSmall,
+                        style: text.titleSmall?.copyWith(
+                          color: colors.onInverseSurface,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (active) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         LinearProgressIndicator(
                           value: fraction,
                           semanticsLabel: title,
+                          color: colors.inversePrimary,
+                          backgroundColor: colors.onInverseSurface.withValues(
+                            alpha: .24,
+                          ),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ],
@@ -93,11 +102,15 @@ class ActiveJobBanner extends StatelessWidget {
                       Text(
                         !active
                             ? session.queue.isRunning
-                                  ? 'View queue'
-                                  : 'Review queue · Nothing starts automatically'
-                            : '${waiting > 0 ? '$waiting more waiting · ' : ''}${fraction == null ? 'View progress' : '${(fraction * 100).floor()}% · View progress'}',
+                                  ? context.tr('View queue')
+                                  : context.tr(
+                                      'Review queue · Nothing starts automatically',
+                                    )
+                            : _progressAction(context, waiting, fraction),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: text.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
+                          color: colors.onInverseSurface.withValues(alpha: .78),
                         ),
                       ),
                     ],
@@ -106,7 +119,7 @@ class ActiveJobBanner extends StatelessWidget {
                 ExcludeSemantics(
                   child: Icon(
                     Icons.chevron_right,
-                    color: colors.onSurfaceVariant,
+                    color: colors.onInverseSurface,
                   ),
                 ),
               ],
@@ -116,4 +129,13 @@ class ActiveJobBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+String _progressAction(BuildContext context, int waiting, double? fraction) {
+  final action = fraction == null
+      ? context.tr('View progress')
+      : context.tr('{0}% · View progress', [(fraction * 100).floor()]);
+  return waiting > 0
+      ? context.tr('{0} more waiting · {1}', [waiting, action])
+      : action;
 }

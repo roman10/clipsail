@@ -151,21 +151,32 @@ class CompressionSampleController extends ChangeNotifier {
     });
   }
 
-  Future<void> seek(Duration relative) => _serial(() async {
-    if (!ready || unavailable) return;
-    final value = Duration(
-      microseconds: relative.inMicroseconds.clamp(
-        0,
-        lease.plan.duration.inMicroseconds,
-      ),
-    );
-    await active!.seekTo(
-      side == CompressionSampleSide.original
-          ? lease.plan.sourceStart + value
-          : value,
-    );
-    _changed();
-  });
+  Duration? _nextSeek;
+
+  /// A drag asks for many positions. Only the latest one waits behind the seek
+  /// in progress, so the player does not replay the whole drag after release.
+  Future<void> seek(Duration relative) {
+    final waiting = _nextSeek != null;
+    _nextSeek = relative;
+    if (waiting) return _operations;
+    return _serial(() async {
+      final next = _nextSeek!;
+      _nextSeek = null;
+      if (!ready || unavailable) return;
+      final value = Duration(
+        microseconds: next.inMicroseconds.clamp(
+          0,
+          lease.plan.duration.inMicroseconds,
+        ),
+      );
+      await active!.seekTo(
+        side == CompressionSampleSide.original
+            ? lease.plan.sourceStart + value
+            : value,
+      );
+      _changed();
+    });
+  }
 
   void resume() {
     _foreground = true;

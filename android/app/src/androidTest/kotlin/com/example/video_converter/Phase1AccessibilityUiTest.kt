@@ -45,13 +45,15 @@ class Phase1AccessibilityUiTest {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         try {
-            for (task in listOf("Convert to MP4", "Compress video", "Extract or convert audio")) {
+            // First-run Home: one identified row per task (NativeUiIds.homeTask), then that task's source page.
+            for ((id, task) in listOf("video" to "Convert to MP4", "compress" to "Make smaller", "audio" to "Extract audio")) {
+                assertTrue("Missing Home task row: $id", device.wait(Until.hasObject(By.res("clipsail.home.task.id-$id")), 30_000))
                 var navigated = false
                 repeat(3) {
                     if (!navigated) {
                         button(task, true).click()
-                        navigated = device.wait(Until.hasObject(By.descStartsWith("Choose one file to get started.")), 3_000)
-                            || device.hasObject(By.descStartsWith("Choose your file."))
+                        navigated = device.wait(Until.hasObject(By.res("clipsail.route.source")), 3_000)
+                            && device.hasObject(By.descStartsWith("Choose your file."))
                     }
                 }
                 assertTrue("Task did not open its source page: $task", navigated)
@@ -64,7 +66,7 @@ class Phase1AccessibilityUiTest {
             button("Settings").click()
             button("Privacy").click(); text("Processing stays on your device")
             device.pressBack()
-            button("Help and support").click()
+            button("Contact support").click()
             repeat(24) {
                 val contact = device.findObject(By.res("support-contact-email"))
                 if (contact != null && contact.visibleBounds.height() / context.resources.displayMetrics.density >= 47.5) {

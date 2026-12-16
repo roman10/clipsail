@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_converter/app/conversion_task.dart';
 import 'package:video_converter/app/converter_session.dart';
+import 'package:video_converter/features/configure/audio_configure_page.dart';
+import 'package:video_converter/features/configure/configure_page.dart';
+import 'package:video_converter/features/import/action_chooser.dart';
 import 'package:video_converter/features/import/source_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/inputs/input_store.dart';
 import 'package:video_converter/media/media_engine.dart';
 
+import '../support/media_setup_fixture.dart';
 import '../support/session_fixture.dart';
 
 void main() {
@@ -145,7 +149,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Files'));
       await tester.pump();
-      expect(find.text('Waiting for your file provider'), findsOneWidget);
+      expect(find.text('Downloading from your file provider'), findsOneWidget);
       expect(find.text('Processing video'), findsNothing);
       await tester.ensureVisible(find.text('Cancel import'));
       await tester.tap(find.text('Cancel import'));
@@ -191,4 +195,114 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  /// Taps [label] and drains real file IO until the pick has finished.
+  Future<void> pick(WidgetTester tester, String label) async {
+    final finished = Completer<void>();
+    var started = false;
+    void observe() {
+      started |= fixture.session.isBusy;
+      if (started && !fixture.session.isBusy && !finished.isCompleted) {
+        finished.complete();
+      }
+    }
+
+    fixture.session.addListener(observe);
+    try {
+      await tester.tap(find.text(label));
+      final deadline = Stopwatch()..start();
+      while (!finished.isCompleted &&
+          deadline.elapsed < const Duration(seconds: 30)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(finished.isCompleted, isTrue);
+    } finally {
+      fixture.session.removeListener(observe);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Widget sourcePage(ConversionTask? task) => MaterialApp(
+    home: SourcePage(task: task, loadSession: () async => fixture.session),
+  );
+
+  testWidgets(
+    'task first: a fresh single pick opens setup without a Continue stop',
+    (tester) async {
+      await tester.pumpWidget(sourcePage(ConversionTask.compress));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Files');
+      expect(find.byType(ConfigurePage), findsOneWidget);
+      expect(fixture.session.sources, hasLength(1));
+      expect(fixture.session.jobs.records, isEmpty);
+
+      // Leaving setup lands on the file card, which never reopens it alone.
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await settleMediaSetup(tester, fixture.session);
+      expect(find.byType(ConfigurePage), findsNothing);
+      expect(find.text('Continue'), findsOneWidget);
+      expect(find.text('Replace'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ConfigurePage), findsNothing);
+
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfigurePage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('task first: Replace with a new pick opens setup again', (
+    tester,
+  ) async {
+    await tester.runAsync(() => fixture.session.acquire(InputKind.files));
+    final previous = fixture.session.source;
+    await tester.pumpWidget(sourcePage(ConversionTask.video));
+    await tester.pumpAndSettle();
+    // A file selected before this page opened still waits for Continue.
+    expect(find.byType(ConfigurePage), findsNothing);
+    expect(find.text('Continue'), findsOneWidget);
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Files');
+    expect(fixture.session.source, isNot(same(previous)));
+    expect(find.byType(ConfigurePage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('task first: Extract audio opens its own setup after a pick', (
+    tester,
+  ) async {
+    await tester.pumpWidget(sourcePage(ConversionTask.audio));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Files · video or audio');
+    expect(find.byType(AudioConfigurePage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('media first: a pick still leads to the action chooser', (
+    tester,
+  ) async {
+    await tester.pumpWidget(sourcePage(null));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Files');
+    expect(find.byType(ActionChooser), findsOneWidget);
+    expect(find.byType(ConfigurePage), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('task first: a failed pick stays on the picker', (tester) async {
+    fixture.input.corrupt = true;
+    await tester.pumpWidget(sourcePage(ConversionTask.compress));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Files');
+    expect(fixture.session.source, isNull);
+    expect(find.byType(ConfigurePage), findsNothing);
+    expect(find.text('Files'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

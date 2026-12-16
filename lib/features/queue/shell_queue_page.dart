@@ -9,6 +9,7 @@ import 'queue_page.dart' as batch;
 import 'save_done_action.dart';
 import 'queue_thumbnail.dart';
 import '../../jobs/job_record.dart';
+import '../../l10n/app_strings.dart';
 
 /// Queue tab (mock D5): delegates durable batches to the current queue page,
 /// including waiting review and repair. Single-file work uses the redesigned
@@ -21,6 +22,7 @@ class QueuePage extends StatelessWidget {
     this.active = true,
     required this.onReload,
     required this.onOpen,
+    this.onShowLibrary,
   });
   final ConverterSession? session;
   final bool failed;
@@ -30,26 +32,34 @@ class QueuePage extends StatelessWidget {
   /// Opens a job's result or progress, or the running job when null.
   final ValueChanged<String?> onOpen;
 
+  /// Switches to the Library tab. Library links are hidden when null.
+  final VoidCallback? onShowLibrary;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Queue').nativeUiId(NativeUiIds.queueRoute),
+      title: Text(context.tr('Queue')).nativeUiId(NativeUiIds.queueRoute),
+      actions: [
+        if (session != null) batch.QueueOverflowMenu(session: session!),
+      ],
     ),
     body: SafeArea(
       child: session == null
           ? PageContent(
               children: [
                 if (failed) ...[
-                  const Text(
-                    'Saved jobs could not be loaded. Your files were retained.',
+                  Text(
+                    context.tr(
+                      'Saved jobs could not be loaded. Your files were retained.',
+                    ),
                   ),
                   TextButton(
                     onPressed: onReload,
-                    child: const Text('Reload saved jobs'),
+                    child: Text(context.tr('Reload saved jobs')),
                   ),
                 ] else
-                  const LinearProgressIndicator(
-                    semanticsLabel: 'Loading saved jobs',
+                  LinearProgressIndicator(
+                    semanticsLabel: context.tr('Loading saved jobs'),
                   ),
               ],
             )
@@ -64,7 +74,11 @@ class QueuePage extends StatelessWidget {
                     ? batch.QueuePage(session: session!, embedded: true)
                     : PageContent(
                         children: [
-                          JobActivity(session: session!, onOpen: onOpen),
+                          JobActivity(
+                            session: session!,
+                            onOpen: onOpen,
+                            onShowLibrary: onShowLibrary,
+                          ),
                           SaveDoneAction(
                             session: session!,
                             jobIds:

@@ -109,6 +109,19 @@ class MediaPlatform(private val activity: Activity, messenger: BinaryMessenger) 
                         } catch (_: Exception) { activity.runOnUiThread { result.error("storageUnavailable", null, null) } }
                     }
                 }
+                "openProjectLink" -> {
+                    val url = call.argument<String>("url")
+                    if (url != "https://clipsail.app" && url != "https://github.com/roman10/clipsail") {
+                        result.success(false)
+                        return
+                    }
+                    try {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        result.success(true)
+                    } catch (_: ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
                 "diagnosticEnvironment" -> result.success(mapOf(
                     "osVersion" to android.os.Build.VERSION.RELEASE,
                     "apiLevel" to android.os.Build.VERSION.SDK_INT,

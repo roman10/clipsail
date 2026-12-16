@@ -20,7 +20,7 @@ void main() {
       testWidgets('$platform $mode reviews preview and edits before settings', (
         tester,
       ) async {
-        tester.view.physicalSize = const Size(800, 8000);
+        tester.view.physicalSize = const Size(760, 8000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -67,11 +67,28 @@ void main() {
         );
         expect(tester.widget<SourceSummaryCard>(summary).compact, isTrue);
         expect(find.text('Actual holiday original.mov'), findsOneWidget);
-        if (mode != 'video') {
-          final settings = find.text(mode == 'audio' ? 'Format' : 'Quality');
+        if (mode == 'audio') {
           expect(
             tester.getTopLeft(edits).dy,
-            lessThan(tester.getTopLeft(settings.first).dy),
+            lessThan(tester.getTopLeft(find.text('Format').first).dy),
+          );
+        } else {
+          // The decision comes first: Quality (or the MP4 output summary)
+          // sits between the source line and the Edit tools.
+          final decision = find.text(
+            mode == 'compression' ? 'Quality' : 'Output',
+          );
+          expect(
+            tester.getTopLeft(summary).dy,
+            lessThan(tester.getTopLeft(decision.first).dy),
+          );
+          expect(
+            tester.getTopLeft(decision.first).dy,
+            lessThan(tester.getTopLeft(edits).dy),
+          );
+          expect(
+            tester.getTopLeft(find.text('Edit')).dy,
+            lessThan(tester.getTopLeft(edits).dy),
           );
         }
         final output = find.byWidgetPredicate(
@@ -80,33 +97,27 @@ void main() {
         final options = find.byWidgetPredicate(
           (widget) => widget is SetupSection && widget.title == 'Options',
         );
-        expect(output, findsOneWidget);
+        // Extract audio names its output in the Start bar instead of a
+        // separate Output section.
+        expect(output, mode == 'audio' ? findsNothing : findsOneWidget);
         expect(options, findsOneWidget);
+        // Use and save share one Presets row that opens the manager.
         expect(
-          find.descendant(of: options, matching: find.text('Use preset')),
+          find.descendant(of: options, matching: find.text('Presets')),
           findsOneWidget,
         );
+        expect(find.text('Use preset'), findsNothing);
+        expect(find.text('Save as preset'), findsNothing);
+        if (mode != 'audio') expect(find.byType(ProBadge), findsNothing);
+        // Settings sections are inset grouped on iOS only.
+        final grouped = mode == 'audio' ? options : output;
         expect(
-          find.descendant(of: options, matching: find.text('Save as preset')),
-          findsOneWidget,
+          find.descendant(
+            of: grouped,
+            matching: find.byType(CupertinoListSection),
+          ),
+          platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
         );
-        if (platform == TargetPlatform.iOS) {
-          expect(
-            find.descendant(
-              of: output,
-              matching: find.byType(CupertinoListSection),
-            ),
-            findsOneWidget,
-          );
-        } else {
-          expect(
-            find.descendant(
-              of: output,
-              matching: find.byType(CupertinoListSection),
-            ),
-            findsNothing,
-          );
-        }
         expect(starts, 0);
         expect(fixture.engine.videoCount + fixture.engine.audioCount, 0);
         expect(fixture.session.jobs.records, isEmpty);
@@ -204,7 +215,7 @@ void main() {
   testWidgets(
     'Free Setup keeps preview and output without exposing Pro option actions',
     (tester) async {
-      tester.view.physicalSize = const Size(800, 8000);
+      tester.view.physicalSize = const Size(760, 8000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);

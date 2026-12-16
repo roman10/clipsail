@@ -242,7 +242,7 @@ void main() {
       await reviewCommittedShare(tester);
       expect(find.text('What would you like to do?'), findsOneWidget);
       expect(find.text('Shared from another app'), findsOneWidget);
-      expect(find.textContaining('≈ '), findsNWidgets(3));
+      expect(find.textContaining(RegExp(r'^(≈|From) ')), findsNWidgets(3));
       final chooser = tester.widget<ActionChooser>(find.byType(ActionChooser));
       final release = Completer<void>();
       final owner = f.session.withAppTools(() => release.future);

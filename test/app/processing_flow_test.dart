@@ -72,8 +72,8 @@ void main() {
       await tester.pump();
       expect(find.text('Verifying result'), findsOneWidget);
       expect(find.textContaining('% of processing'), findsNothing);
-      await tester.ensureVisible(find.text('Cancel conversion'));
-      await tester.tap(find.text('Cancel conversion'));
+      await tester.ensureVisible(find.byTooltip('Cancel conversion'));
+      await tester.tap(find.byTooltip('Cancel conversion'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Stop conversion'));

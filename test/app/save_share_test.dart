@@ -186,6 +186,8 @@ void main() {
             ),
           ),
         );
+        // The persistent uncertain-save line sits above the buttons.
+        await tester.ensureVisible(find.text('Save to Files'));
         await tester.tap(find.text('Save to Files'));
         await tester.pumpAndSettle();
         expect(find.text('An earlier save is uncertain'), findsOneWidget);

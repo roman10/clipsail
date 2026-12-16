@@ -100,8 +100,12 @@ void main() {
       addTearDown(() => disposeWidgetSession(tester, fixture));
       final oldJson = jsonEncode(original.toJson());
       await mount(tester, queue: true);
-      final reselect = find.widgetWithText(OutlinedButton, 'Reselect original');
-      await clickReselect(tester, reselect);
+      // Reselect original lives in the failed row's long-press menu.
+      await tester.longPress(
+        find.byKey(ValueKey('queue-member-${original.id}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reselect original'));
       // The explicit route waits for optional preview IO/native drain. Frames
       // alone do not flush that IO; retain the existing bounded idle helper.
       await settleReselectIo(tester, fixture);
@@ -137,8 +141,11 @@ void main() {
         oldJson,
       );
       expect(fixture.engine.videoCount, 0);
-      await tester.scrollUntilVisible(find.text('Start queue'), -180);
-      expect(find.text('Start queue'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('Start 1 file'),
+        -180,
+      );
+      expect(find.textContaining('Start 1 file'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

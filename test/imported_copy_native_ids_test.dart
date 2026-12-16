@@ -78,6 +78,9 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
+            // A reviewed file hides the pickers; Imported copies is in Replace.
+            await tester.tap(find.text('Replace'));
+            await tester.pumpAndSettle();
             final opener = find.bySemanticsIdentifier(
               NativeUiIds.sourceImportedCopies,
             );

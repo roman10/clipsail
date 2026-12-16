@@ -16,17 +16,22 @@ class BatchPlan {
     required this.source,
     this.request,
     this.estimatedBytes = 0,
+    int? estimatedMaxBytes,
     this.blockedReason,
     this.quality,
     this.presetSnapshot,
     this.video,
-  });
+  }) : estimatedMaxBytes = estimatedMaxBytes ?? estimatedBytes;
   final SelectedSource source;
   final JobRequest? request;
   final CompressionPreset? quality;
   final PresetSnapshot? presetSnapshot;
   final VideoPlan? video;
   final int estimatedBytes;
+
+  /// Upper end of the size range; equal to [estimatedBytes] for audio, whose
+  /// encoders honour the requested bitrate.
+  final int estimatedMaxBytes;
   final String? blockedReason;
   static int requiredSpace(List<BatchPlan> plans) {
     final estimates = plans.map((p) => p.estimatedBytes);
@@ -61,14 +66,18 @@ class BatchPlan {
               (request.audioTarget == AudioTarget.wav ? 1536000 : 128000)
         : resolution.video!.videoBitrate + resolution.video!.audioBitrate;
     final duration = request.edits.outputDuration(source.media.duration);
+    final estimate = (bitrate * duration.inMicroseconds / 8000000 * 1.03)
+        .ceil();
     return BatchPlan._(
       source: source,
       request: request,
       quality: preset.quality,
       presetSnapshot: preset.builtIn ? null : resolution.snapshot,
       video: resolution.video,
-      estimatedBytes: (bitrate * duration.inMicroseconds / 8000000 * 1.03)
-          .ceil(),
+      estimatedBytes: estimate,
+      estimatedMaxBytes: resolution.video == null
+          ? estimate
+          : (estimate * videoEstimateUpperFactor).ceil(),
     );
   }
   factory BatchPlan.resolve({
@@ -112,6 +121,7 @@ class BatchPlan {
         source: source,
         request: plan.request,
         estimatedBytes: plan.estimatedBytes,
+        estimatedMaxBytes: plan.estimatedMaxBytes,
         quality: plan.compressionPreset,
         video: plan.video,
       );

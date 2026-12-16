@@ -1,5 +1,6 @@
 import '../jobs/job_record.dart';
 import '../jobs/compression_preset.dart';
+import '../l10n/app_strings.dart';
 import '../media/media_engine.dart';
 
 /// Requested settings only: no input identity, resolved device encoder or access.
@@ -17,6 +18,10 @@ class SavedPreset {
   final JobRequest request;
   final CompressionPreset? quality;
   final bool builtIn;
+
+  /// Built-in names are app text and are translated; saved names are user data.
+  String displayName(AppStrings strings) =>
+      builtIn ? strings.composed(name) : name;
 
   factory SavedPreset.fromReviewed({
     required String id,

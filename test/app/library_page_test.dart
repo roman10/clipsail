@@ -11,9 +11,12 @@ import 'package:video_converter/app/converter_session.dart';
 import 'package:video_converter/features/configure/audio_conversion_plan.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
 import 'package:video_converter/features/home/home_page.dart';
+import 'package:video_converter/features/import/inbound_media_listener.dart';
+import 'package:video_converter/features/library/library_controls.dart';
 import 'package:video_converter/features/library/library_model.dart';
 import 'package:video_converter/features/library/library_page.dart';
 import 'package:video_converter/features/library/library_row.dart';
+import 'package:video_converter/features/library/library_states.dart';
 import 'package:video_converter/features/results/batch_results_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/compression_preset.dart';
@@ -74,6 +77,21 @@ Future<void> _stopThumbnails(
   expect(session.isBusy, isFalse);
 }
 
+/// Like pumpAndSettle, but yields to real IO so list thumbnail work and the
+/// drain that Add media and row menus wait for can finish. With [until], waits
+/// for that finder to appear.
+Future<void> _settle(WidgetTester tester, [Finder? until]) async {
+  for (var i = 0; i < 600; i++) {
+    if (until != null && until.evaluate().isNotEmpty) break;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    if (until == null && i >= 20) break;
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late List<InputKind?> added;
   late List<ConversionTask> selected;
@@ -120,44 +138,52 @@ void main() {
     setUp(() async => f = await SessionFixture.create());
     tearDown(() => f.dispose());
 
-    testWidgets('offers Photos & videos, Browse files and the three tasks in order', (
-      tester,
-    ) async {
-      surface(tester);
-      await tester.pumpWidget(app(f.session));
-      expect(find.text('Library'), findsOneWidget);
-      expect(find.text('Add your first video'), findsOneWidget);
-      expect(
-        find.text(
-          'Pick a video or audio file up to 500 MB and 10 minutes. Then choose what to make.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Or start with what you need'), findsOneWidget);
-      expect(
-        find.text('Processed on this phone. Nothing is uploaded.'),
-        findsOneWidget,
-      );
-      expect(find.text('Get Pro'), findsNothing);
-      expect(find.textContaining('share'), findsNothing);
-      expect(find.byType(FloatingActionButton), findsNothing);
+    testWidgets(
+      'offers Photos & videos, Browse files and the three tasks in order',
+      (tester) async {
+        surface(tester);
+        await tester.pumpWidget(app(f.session));
+        expect(find.text('Library'), findsOneWidget);
+        expect(find.text('What do you want to make?'), findsOneWidget);
+        expect(find.text('Add your first video'), findsNothing);
+        expect(
+          find.text(
+            'Pick one, then choose a file. Up to 500 MB and 10 minutes.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Or add media first'), findsOneWidget);
+        // All three outcomes are visible without scrolling on a phone.
+        final screen = tester.view.physicalSize;
+        for (final task in ConversionTask.values) {
+          final rect = tester.getRect(find.text(task.label));
+          expect(rect.bottom, lessThan(screen.height), reason: task.label);
+        }
+        expect(
+          find.text('Processed on this device. Nothing is uploaded.'),
+          findsOneWidget,
+        );
+        expect(find.text('Get Pro'), findsNothing);
+        expect(find.textContaining('share'), findsNothing);
+        expect(find.byType(FloatingActionButton), findsNothing);
 
-      await tester.tap(find.text('Photos & videos'));
-      await tester.tap(find.text('Browse files'));
-      expect(added, [InputKind.photos, InputKind.files]);
+        await tester.tap(find.text('Photos & videos'));
+        await tester.tap(find.text('Browse files'));
+        expect(added, [InputKind.photos, InputKind.files]);
 
-      final tops = [
-        for (final task in ConversionTask.values)
-          tester.getTopLeft(find.text(task.label)).dy,
-      ];
-      expect(tops, [...tops]..sort());
-      for (final task in ConversionTask.values) {
-        expect(find.text(task.description), findsOneWidget);
-        await tester.tap(find.text(task.label));
-      }
-      expect(selected, ConversionTask.values);
-      expect(opened, isEmpty);
-    });
+        final tops = [
+          for (final task in ConversionTask.values)
+            tester.getTopLeft(find.text(task.label)).dy,
+        ];
+        expect(tops, [...tops]..sort());
+        for (final task in ConversionTask.values) {
+          expect(find.text(task.description), findsOneWidget);
+          await tester.tap(find.text(task.label));
+        }
+        expect(selected, ConversionTask.values);
+        expect(opened, isEmpty);
+      },
+    );
 
     testWidgets('Help is an icon button with a tooltip only when provided', (
       tester,
@@ -170,28 +196,50 @@ void main() {
       expect(find.byTooltip('Help'), findsNothing);
     });
 
-    testWidgets('loading and failed states keep the tasks usable', (
-      tester,
-    ) async {
-      surface(tester);
-      await tester.pumpWidget(app(null));
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
-      expect(find.text('Reload saved jobs'), findsNothing);
-      await tester.tap(find.text('Convert to MP4'));
-      expect(selected, [ConversionTask.video]);
-      await tester.pumpWidget(app(null, failed: true));
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-      expect(
-        find.text('Saved jobs could not be loaded. Your files were retained.'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Reload saved jobs'));
-      expect(reloads, 1);
-      await tester.tap(find.text('Extract audio'));
-      await tester.tap(find.text('Photos & videos'));
-      expect(selected, [ConversionTask.video, ConversionTask.audio]);
-      expect(added, [InputKind.photos]);
-    });
+    testWidgets(
+      'loading shows a skeleton and failure an error, never onboarding',
+      (tester) async {
+        surface(tester);
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(app(null));
+        expect(find.byType(LibraryLoadingView), findsOneWidget);
+        expect(find.bySemanticsLabel('Loading saved jobs'), findsOneWidget);
+        expect(find.text('Add your first video'), findsNothing);
+        expect(find.text('Convert to MP4'), findsNothing);
+        await tester.pumpWidget(app(null, failed: true));
+        expect(find.byType(LibraryLoadingView), findsNothing);
+        expect(find.text('Add your first video'), findsNothing);
+        expect(find.text('Couldn’t open your Library'), findsOneWidget);
+        expect(
+          find.text(
+            'Your results and originals are still on this device. Nothing was deleted.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Try again'));
+        expect(reloads, 1);
+        await tester.tap(find.text('Convert something new'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Photos & videos'));
+        expect(added, [InputKind.photos]);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'the loading skeleton does not animate when animations are off',
+      (tester) async {
+        surface(tester);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: app(null),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LibraryLoadingView), findsOneWidget);
+      },
+    );
 
     testWidgets('HomePage without a picker callback hides the media buttons', (
       tester,
@@ -201,14 +249,26 @@ void main() {
           home: Scaffold(body: HomePage(onSelectTask: (_) {})),
         ),
       );
-      expect(find.text('Add your first video'), findsOneWidget);
+      expect(find.text('What do you want to make?'), findsOneWidget);
       expect(find.text('Photos & videos'), findsNothing);
+      expect(find.text('Or add media first'), findsNothing);
       expect(find.text('Make smaller'), findsOneWidget);
     });
   });
 
   group('with saved jobs', () {
     late SessionFixture f;
+    // List rows now request thumbnails, so every test releases that work
+    // before the next one shares this session.
+    void savedTest(String name, Future<void> Function(WidgetTester) body) =>
+        testWidgets(name, (tester) async {
+          try {
+            await body(tester);
+          } finally {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await _stopThumbnails(tester, f.session);
+          }
+        });
     late int total;
 
     setUpAll(() async {
@@ -297,16 +357,32 @@ void main() {
     ];
 
     /// Top-to-bottom order of the visible rows.
+    /// Completed results whose default name would equal the original get a
+    /// task suffix (see `defaultResultName`), so a row may show either form.
+    Finder shownName(String name) {
+      final dot = name.lastIndexOf('.');
+      final stem = name.substring(0, dot), ext = name.substring(dot);
+      return find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.data == name ||
+                RegExp(
+                  '^${RegExp.escape(stem)}-(smaller|compressed|converted)'
+                  '${RegExp.escape(ext)}\$',
+                ).hasMatch(w.data ?? '')),
+      );
+    }
+
     List<String> order(WidgetTester tester) {
       final shown = [
         for (final name in names)
-          if (find.text(name).evaluate().isNotEmpty) name,
+          if (shownName(name).evaluate().isNotEmpty) name,
       ];
       shown.sort(
         (a, b) => tester
-            .getTopLeft(find.text(a))
+            .getTopLeft(shownName(a).first)
             .dy
-            .compareTo(tester.getTopLeft(find.text(b)).dy),
+            .compareTo(tester.getTopLeft(shownName(b).first).dy),
       );
       return shown;
     }
@@ -322,7 +398,31 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('rows show name, size, status and an opening tap', (
+    savedTest(
+      'the inbound banner does not leave a second status-bar gap above the header',
+      (tester) async {
+        surface(tester);
+        Widget padded() => MediaQuery(
+          data: const MediaQueryData(
+            size: Size(430, 932),
+            padding: EdgeInsets.only(top: 48),
+          ),
+          child: app(f.session),
+        );
+        addTearDown(() => inboundBannerVisible.value = false);
+        await tester.pumpWidget(padded());
+        final before = tester.getTopLeft(find.text('Library')).dy;
+        inboundBannerVisible.value = true;
+        await tester.pump();
+        final during = tester.getTopLeft(find.text('Library')).dy;
+        expect(before - during, 48);
+        inboundBannerVisible.value = false;
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Library')).dy, before);
+      },
+    );
+
+    savedTest('rows show name, size, status and an opening tap', (
       tester,
     ) async {
       surface(tester);
@@ -335,14 +435,16 @@ void main() {
         'Birthday.mp4',
         'Beach_day.mp4',
       ]);
-      expect(find.text('1 bytes · 75% smaller'), findsOneWidget);
-      expect(find.text('400 bytes · converted'), findsOneWidget);
-      expect(find.text('20 bytes · audio'), findsOneWidget);
-      expect(
-        find.textContaining('Needs attention · tap to review'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('MP3 · 01:42 · '), findsOneWidget);
+      expect(find.text('\u221275%'), findsOneWidget);
+      expect(find.text('400 bytes'), findsOneWidget);
+      expect(find.text('20 bytes'), findsOneWidget);
+      expect(find.text('Failed'), findsOneWidget);
+      // The redesign shows 'Review' twice: the row's own action button and
+      // the attention banner's button above the list.
+      expect(find.widgetWithText(FilledButton, 'Review'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Review'), findsOneWidget);
+      expect(find.text('MP3'), findsOneWidget);
+      expect(find.text('1:42'), findsWidgets);
       expect(find.text('4 items · $total bytes in ClipSail'), findsOneWidget);
       expect(
         find.text(
@@ -351,7 +453,7 @@ void main() {
         findsOneWidget,
       );
       for (final name in names) {
-        await tester.tap(find.text(name));
+        await tester.tap(shownName(name).first);
       }
       expect(opened, [
         for (final name in names)
@@ -359,7 +461,7 @@ void main() {
       ]);
     });
 
-    testWidgets(
+    savedTest(
       'grid preserves filtering, opening and type placeholders without media work',
       (tester) async {
         surface(tester);
@@ -371,7 +473,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<LibraryRow>(find.byType(LibraryRow)).grid, isTrue);
         expect(find.byType(Image), findsNothing);
-        expect(find.text('400 bytes · converted'), findsOneWidget);
+        expect(find.text('400 bytes'), findsOneWidget);
         await tester.tap(
           find.byKey(ValueKey('open-${_record(f, 'Birthday.mp4').id}')),
         );
@@ -391,20 +493,24 @@ void main() {
       },
     );
 
-    testWidgets('grid becomes one readable column at 200 percent text', (
+    savedTest('grid becomes one readable column at 200 percent text', (
       tester,
     ) async {
       surface(tester, size: const Size(320, 640), text: 2);
       await tester.pumpWidget(app(f.session));
       await search(tester, 'birth');
-      await tester.scrollUntilVisible(
-        find.byTooltip('Grid view'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
       await tester.tap(find.byTooltip('Grid view'));
       await tester.pumpAndSettle();
       final row = find.byType(LibraryRow);
+      await tester.scrollUntilVisible(
+        row,
+        100,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+            )
+            .first,
+      );
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       expect(tester.widget<LibraryRow>(row).grid, isTrue);
@@ -413,7 +519,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
+    savedTest(
       'grid keeps missing/deleted states and protected management actions',
       (tester) async {
         surface(tester, size: const Size(320, 640), text: 2);
@@ -441,7 +547,12 @@ void main() {
             ),
           ),
         );
-        expect(find.textContaining('missing or changed'), findsOneWidget);
+        final semantics = tester.ensureSemantics();
+        expect(
+          find.bySemanticsLabel(RegExp('missing or changed')),
+          findsOneWidget,
+        );
+        semantics.dispose();
         await tester.scrollUntilVisible(
           find.byKey(ValueKey('manage-${base.id}')),
           180,
@@ -450,10 +561,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Delete app-owned result'), findsOneWidget);
         await tester.pumpWidget(row(base.update(state: JobState.deleted)));
+        final deletedSemantics = tester.ensureSemantics();
         expect(
-          find.textContaining('cannot be opened or restarted'),
+          find.bySemanticsLabel(RegExp('cannot be opened or restarted')),
           findsOneWidget,
         );
+        deletedSemantics.dispose();
         expect(
           tester.widget<InkWell>(find.byKey(ValueKey('open-${base.id}'))).onTap,
           isNull,
@@ -464,8 +577,8 @@ void main() {
       },
     );
 
-    testWidgets(
-      'iOS large title Select reuses verified results and respects operation ownership',
+    savedTest(
+      'iOS large title Select enters in-place selection and respects operation ownership',
       (tester) async {
         surface(tester);
         await tester.pumpWidget(app(f.session, platform: TargetPlatform.iOS));
@@ -501,19 +614,30 @@ void main() {
         await tester.runAsync(() => busy);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Select'));
-        await tester.pump();
-        for (var i = 0; i < 1000 && f.session.isBusy; i++) {
-          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-          await tester.pump();
-        }
         await tester.pumpAndSettle();
-        expect(find.byType(BatchResultsPage), findsOneWidget);
+        // Selection happens in the Library list itself, with no new page.
+        expect(find.byType(BatchResultsPage), findsNothing);
+        // The large title and its collapsed copy both show the count.
+        expect(find.text('0 selected'), findsWidgets);
+        expect(find.text('Select all'), findsOneWidget);
+        final save = find.byKey(const ValueKey('library-selection-save'));
+        expect(tester.widget<TextButton>(save).onPressed, isNull);
+        await tester.tap(find.text('Select all'));
+        await tester.pumpAndSettle();
+        expect(find.text('Deselect all'), findsOneWidget);
+        expect(find.text('0 selected'), findsNothing);
+        expect(tester.widget<TextButton>(save).onPressed, isNotNull);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(save, findsNothing);
+        expect(find.text('Select'), findsOneWidget);
+        await _stopThumbnails(tester, f.session);
         expect(f.session.isBusy, isFalse);
         semantics.dispose();
       },
     );
 
-    testWidgets('search matches names and job labels without case', (
+    savedTest('search matches names and job labels without case', (
       tester,
     ) async {
       surface(tester);
@@ -539,7 +663,63 @@ void main() {
       );
     });
 
-    testWidgets('filter chips are single select and count attention', (
+    savedTest('search also matches the original file name and the format', (
+      tester,
+    ) async {
+      surface(tester);
+      await tester.pumpWidget(app(f.session));
+      // Beach_day.mov is shown as Beach_day.mp4; Ski_run.mov is a failed job.
+      await search(tester, '.mov');
+      expect(order(tester), ['Ski_run.mov', 'Beach_day.mp4']);
+      await search(tester, '  M4A ');
+      expect(order(tester), ['Ski_run.mov']);
+      await search(tester, 'mp3');
+      expect(order(tester), ['Lecture_03.mp3']);
+      await search(tester, 'wav');
+      expect(order(tester), isEmpty);
+      expect(find.text('No matching items'), findsOneWidget);
+      expect(find.text('Search all types'), findsNothing);
+    });
+
+    savedTest('a type filter that hides matches offers Search all types', (
+      tester,
+    ) async {
+      surface(tester);
+      await tester.pumpWidget(app(f.session));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Video'));
+      await tester.pumpAndSettle();
+      await search(tester, 'mp3');
+      expect(order(tester), isEmpty);
+      expect(find.text('No matches in Video'), findsOneWidget);
+      expect(find.text('Other types have results for “mp3”.'), findsOneWidget);
+      expect(find.text('Clear filters'), findsNothing);
+      await tester.tap(find.text('Search all types'));
+      await tester.pumpAndSettle();
+      expect(order(tester), ['Lecture_03.mp3']);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .controller
+            .text,
+        'mp3',
+      );
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All'))
+            .selected,
+        isTrue,
+      );
+      // No match anywhere keeps the plain state, even under a filter.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Audio'));
+      await tester.pumpAndSettle();
+      await search(tester, 'zzz');
+      expect(find.text('No matching items'), findsOneWidget);
+      expect(find.text('Clear filters'), findsOneWidget);
+      await tester.tap(find.text('Clear filters'));
+      await tester.pumpAndSettle();
+    });
+
+    savedTest('filter chips are single select and count attention', (
       tester,
     ) async {
       surface(tester);
@@ -553,16 +733,22 @@ void main() {
       expect(order(tester), ['Ski_run.mov', 'Lecture_03.mp3']);
       await chip('Video');
       expect(order(tester), ['Birthday.mp4', 'Beach_day.mp4']);
-      await chip('Needs attention · 1');
+      expect(find.widgetWithText(ChoiceChip, 'Needs attention'), findsNothing);
+      expect(find.text('1 need your attention'), findsOneWidget);
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
       expect(order(tester), ['Ski_run.mov']);
+      expect(find.text('Showing items that need attention'), findsOneWidget);
       expect(
         tester
             .widgetList<ChoiceChip>(find.byType(ChoiceChip))
             .where((chip) => chip.selected),
-        hasLength(1),
+        isEmpty,
       );
-      await chip('Needs attention · 1');
-      expect(order(tester), ['Ski_run.mov']);
+      await tester.tap(find.text('Show all'));
+      await tester.pumpAndSettle();
+      expect(order(tester), hasLength(4));
+      await chip('Video');
       await chip('All');
       expect(order(tester), hasLength(4));
       await chip('Video');
@@ -572,11 +758,16 @@ void main() {
       expect(order(tester), hasLength(4));
     });
 
-    testWidgets('sort menu names the current order and reorders rows', (
+    savedTest('sort menu names the current order and reorders rows', (
       tester,
     ) async {
       surface(tester);
+      final semantics = tester.ensureSemantics();
       await tester.pumpWidget(app(f.session));
+      String sortValue() => tester
+          .getSemantics(find.byTooltip('Sort by'))
+          .getSemanticsData()
+          .value;
       Future<void> sort(String label) async {
         await tester.tap(find.byTooltip('Sort by'));
         await tester.pumpAndSettle();
@@ -584,10 +775,11 @@ void main() {
           find.widgetWithText(CheckedPopupMenuItem<LibrarySort>, label),
         );
         await tester.pumpAndSettle();
-        expect(find.text(label), findsOneWidget);
+        expect(sortValue(), label);
       }
 
-      expect(find.text('Newest'), findsOneWidget);
+      expect(sortValue(), 'Newest');
+      expect(find.text('Newest'), findsNothing);
       await sort('Oldest');
       expect(order(tester), [
         'Beach_day.mp4',
@@ -618,6 +810,37 @@ void main() {
         'Birthday.mp4',
         'Beach_day.mp4',
       ]);
+      semantics.dispose();
+    });
+
+    savedTest('day headers group Newest and Oldest only', (tester) async {
+      surface(tester);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(app(f.session));
+      Future<void> sort(String label) async {
+        await tester.tap(find.byTooltip('Sort by'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(CheckedPopupMenuItem<LibrarySort>, label),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text('Today')).flagsCollection.isHeader,
+        isTrue,
+      );
+      await sort('Oldest');
+      expect(find.text('Today'), findsOneWidget);
+      await sort('Name');
+      expect(find.text('Today'), findsNothing);
+      await sort('Largest');
+      expect(find.text('Today'), findsNothing);
+      expect(order(tester), hasLength(4));
+      await sort('Newest');
+      expect(find.text('Today'), findsOneWidget);
+      semantics.dispose();
     });
 
     test('ordering puts jobs without a size last in both directions', () {
@@ -631,35 +854,33 @@ void main() {
       expect(needsAttention(_record(f, 'Birthday.mp4')), isFalse);
     });
 
-    testWidgets('Add media opens a chooser and returns the picked source', (
+    savedTest('Add media opens a chooser and returns the picked source', (
       tester,
     ) async {
       surface(tester);
       await tester.pumpWidget(app(f.session));
       expect(find.byType(FloatingActionButton), findsOneWidget);
       await tester.tap(find.text('Add media'));
-      await tester.pumpAndSettle();
+      await _settle(tester, find.text('Files'));
       expect(find.text('Photos & videos'), findsOneWidget);
       expect(find.text('Files'), findsOneWidget);
       await tester.tap(find.text('Photos & videos'));
       await tester.pumpAndSettle();
       expect(added, [InputKind.photos]);
       await tester.tap(find.text('Add media'));
-      await tester.pumpAndSettle();
+      await _settle(tester, find.text('Files'));
       await tester.tap(find.text('Files'));
       await tester.pumpAndSettle();
       expect(added, [InputKind.photos, InputKind.files]);
       await tester.tap(find.text('Add media'));
-      await tester.pumpAndSettle();
+      await _settle(tester, find.text('Files'));
       await tester.tapAt(const Offset(215, 20));
       await tester.pumpAndSettle();
       expect(find.text('Photos & videos'), findsNothing);
       expect(added, hasLength(2));
     });
 
-    testWidgets('the floating button never covers the last row', (
-      tester,
-    ) async {
+    savedTest('the floating button never covers the last row', (tester) async {
       surface(tester, size: const Size(320, 640), text: 2);
       await tester.pumpWidget(app(f.session));
       final note = find.text(
@@ -685,7 +906,7 @@ void main() {
       );
     });
 
-    testWidgets(
+    savedTest(
       'iOS uses a search field, segments, sheets and an app bar action',
       (tester) async {
         surface(tester);
@@ -710,47 +931,47 @@ void main() {
         await tester.tap(find.text('Video'));
         await tester.pumpAndSettle();
         expect(order(tester), ['Birthday.mp4', 'Beach_day.mp4']);
-        await tester.tap(find.text('Needs attention · 1'));
+        await tester.tap(find.text('Review'));
         await tester.pumpAndSettle();
         expect(order(tester), ['Ski_run.mov']);
-        await tester.tap(find.text('Needs attention · 1'));
+        await tester.tap(find.text('Show all'));
         await tester.pumpAndSettle();
         expect(order(tester), hasLength(4));
         await tester.tap(find.text('All'));
         await tester.pumpAndSettle();
         // Sort action sheet.
-        await tester.tap(find.text('Newest'));
+        await tester.tap(find.byTooltip('Sort by'));
         await tester.pumpAndSettle();
         expect(find.byType(CupertinoActionSheet), findsOneWidget);
         await tester.tap(find.text('Oldest'));
         await tester.pumpAndSettle();
         expect(order(tester).first, 'Beach_day.mp4');
-        expect(find.text('Oldest'), findsOneWidget);
         // Add media action sheet.
         await tester.tap(find.byTooltip('Add media'));
-        await tester.pumpAndSettle();
+        await _settle(tester, find.text('Files'));
         expect(find.text('Photos & videos'), findsOneWidget);
         expect(find.text('Files'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         expect(added, isEmpty);
         await tester.tap(find.byTooltip('Add media'));
-        await tester.pumpAndSettle();
+        await _settle(tester, find.text('Files'));
         await tester.tap(find.text('Files'));
         await tester.pumpAndSettle();
         expect(added, [InputKind.files]);
         await tester.tap(find.byTooltip('Add media'));
-        await tester.pumpAndSettle();
+        await _settle(tester, find.text('Files'));
         await tester.tap(find.text('Photos & videos'));
         await tester.pumpAndSettle();
         expect(added, [InputKind.files, InputKind.photos]);
         // Opening a job.
         await tester.tap(find.text('Ski_run.mov'));
+        await _settle(tester);
         expect(opened, [_record(f, 'Ski_run.mov').id]);
       },
     );
 
-    testWidgets('iOS confirmation is an adaptive dialog that stays reachable', (
+    savedTest('iOS confirmation is an adaptive dialog that stays reachable', (
       tester,
     ) async {
       surface(tester, size: const Size(320, 640), text: 2);
@@ -769,25 +990,61 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(manage);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove from Library'));
-      await tester.pumpAndSettle();
+      await _settle(tester, find.text('Delete app-owned result'));
+      await tester.tap(find.text('Delete app-owned result'));
+      for (
+        var i = 0;
+        i < 300 && find.byType(CupertinoAlertDialog).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
       expect(find.byType(CupertinoAlertDialog), findsOneWidget);
-      expect(find.text('Remove entry from Library?'), findsOneWidget);
+      expect(find.text('Delete app-owned result?'), findsOneWidget);
       // At large text the framework action drops its tap semantics; screen
       // reader users must still be able to choose either action.
       final semantics = tester.ensureSemantics();
-      for (final label in ['Keep entry', 'Remove entry']) {
+      await tester.pumpAndSettle();
+      for (final label in ['Keep result', 'Delete app result']) {
         final data = tester.getSemantics(find.text(label)).getSemanticsData();
         expect(data.flagsCollection.isButton, isTrue, reason: label);
         expect(data.hasAction(SemanticsAction.tap), isTrue, reason: label);
       }
       semantics.dispose();
-      await tester.tap(find.text('Keep entry'));
+      await tester.tap(find.text('Keep result'));
       await tester.pumpAndSettle();
       expect(find.byType(CupertinoAlertDialog), findsNothing);
       expect(f.session.jobs.records, hasLength(4));
       expect(tester.takeException(), isNull);
+    });
+
+    // Last: sharing writes an export journal on the shared fixture. Later
+    // delete reviews then list that folder, and a dart:io directory stream
+    // does not finish under the widget tester's fake clock, so a delete
+    // test after this one would leave the session busy.
+    savedTest('Share in the row menu uses the result share path', (
+      tester,
+    ) async {
+      surface(tester);
+      await tester.pumpWidget(app(f.session));
+      final before = f.platform.shareCount;
+      final birthday = _record(f, 'Birthday.mp4');
+      // A failed job has no result to share.
+      final failed = _record(f, 'Ski_run.mov');
+      await tester.tap(find.byKey(ValueKey('manage-${failed.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Share'), findsNothing);
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('manage-${birthday.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share'));
+      await _settle(tester, find.text('Share sheet closed.'));
+      expect(f.platform.shareCount, before + 1);
+      expect(find.text('Share sheet closed.'), findsOneWidget);
     });
   });
 
@@ -881,6 +1138,73 @@ void main() {
       release.complete();
       await tester.runAsync(() => running);
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('filter controls', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      for (final width in [320.0, 360.0]) {
+        for (final text in [1.15, 1.3]) {
+          testWidgets('fit without clipping: $platform ${width}dp x$text', (
+            tester,
+          ) async {
+            surface(tester, size: Size(width, 640), text: text);
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: AppTheme.forBrightness(Brightness.light)
+                    .copyWith(platform: platform),
+                home: Scaffold(
+                  body: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: LibraryFilters(
+                      filter: LibraryFilter.audio,
+                      onChanged: (_) {},
+                      trailing: [
+                        LibrarySortMenu(
+                          sort: LibrarySort.values.first,
+                          onChanged: (_) {},
+                        ),
+                        LibraryLayoutToggle(
+                          layout: LibraryLayout.list,
+                          onChanged: (_) {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+            expect(tester.takeException(), isNull);
+            final screen = Offset.zero & Size(width, 640);
+            for (final label in ['All', 'Video', 'Audio']) {
+              final rect = tester.getRect(find.text(label));
+              expect(screen.contains(rect.topLeft), isTrue, reason: label);
+              expect(screen.contains(rect.bottomRight), isTrue, reason: label);
+            }
+            final audio = tester.getRect(find.text('Audio'));
+            for (final tip in ['Sort by', 'Grid view']) {
+              final button = tester.getRect(find.byTooltip(tip));
+              expect(
+                button.overlaps(audio),
+                isFalse,
+                reason: '$tip overlaps Audio',
+              );
+              expect(button.right, lessThanOrEqualTo(width));
+            }
+          });
+        }
+      }
+    }
+
+    testWidgets('iOS selected label has at least 7:1 contrast', (tester) async {
+      for (final brightness in Brightness.values) {
+        final scheme = AppTheme.forBrightness(brightness).colorScheme;
+        double lum(Color c) => c.computeLuminance();
+        final hi = lum(scheme.onPrimary), lo = lum(scheme.primary);
+        final ratio =
+            (hi > lo ? hi + .05 : lo + .05) / (hi > lo ? lo + .05 : hi + .05);
+        expect(ratio, greaterThanOrEqualTo(7), reason: '$brightness');
+      }
     });
   });
 
@@ -1023,7 +1347,7 @@ void main() {
                       ? find.text('Add media')
                       : find.byTooltip('Add media'),
                 );
-                await tester.pumpAndSettle();
+                await _settle(tester, find.text('Files'));
                 await audit(
                   'Add media chooser',
                   within: platform == TargetPlatform.android
@@ -1032,6 +1356,7 @@ void main() {
                 );
               } finally {
                 await tester.pumpWidget(const SizedBox());
+                await _stopThumbnails(tester, saved.session);
                 handle.dispose();
               }
             },

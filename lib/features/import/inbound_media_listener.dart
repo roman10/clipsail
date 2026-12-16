@@ -17,6 +17,13 @@ import '../configure/configure_page.dart';
 import '../configure/source_summary_card.dart';
 import 'action_chooser.dart';
 import '../processing/processing_page.dart';
+import '../../l10n/app_strings.dart';
+
+/// True while the inbound banner is on screen. A [Scaffold] without an app bar
+/// keeps the status-bar inset in its body even though the banner already
+/// consumed it, so top-chrome pages (the Library) read this to drop the
+/// duplicate inset instead of leaving a blank gap under the banner.
+final inboundBannerVisible = ValueNotifier<bool>(false);
 
 /// Native delivery only stages a private copy. A deliberate Review action
 /// adopts its verified receipt and asks for a task; it never starts conversion.
@@ -33,7 +40,10 @@ class InboundMediaListener extends StatefulWidget {
 String _sharedFileLabel(InboundDelivery item, int index) {
   final raw = index < item.names.length ? item.names[index] : null;
   var name = (raw ?? '')
-      .replaceAll(RegExp(r'[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]'), ' ')
+      .replaceAll(
+        RegExp(r'[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]'),
+        ' ',
+      )
       .split(RegExp(r'[\\/]'))
       .last
       .trim();
@@ -149,6 +159,7 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
       if (_displayed != null) _messenger?.removeCurrentMaterialBanner();
       _displayed = _deliveries.firstOrNull;
       final item = _displayed;
+      inboundBannerVisible.value = item != null;
       if (item == null) return;
       final ready =
           item.isStaged || item.needsChoice || item.status == 'failed';
@@ -156,12 +167,19 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
         MaterialBanner(
           content: Text(
             item.status == 'failed'
-                ? InputFailure(item.error ?? InputError.failed).message
+                ? context.tr(
+                    InputFailure(item.error ?? InputError.failed).message,
+                  )
                 : item.needsChoice
-                ? '${item.count} shared files. ${_supportsInboundBatch ? 'Choose files to review.' : 'Choose one to convert.'}'
+                ? context.tr(
+                    _supportsInboundBatch
+                        ? '{0} shared files. Choose files to review.'
+                        : '{0} shared files. Choose one to convert.',
+                    [item.count],
+                  )
                 : item.isStaged
-                ? 'Shared media is ready to review.'
-                : 'Making a private copy of shared media…',
+                ? context.tr('Shared media is ready to review.')
+                : context.tr('Making a private copy of shared media…'),
           ).nativeUiId(NativeUiIds.incomingStatus),
           actions: [
             if (ready && item.status != 'failed')
@@ -169,12 +187,16 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
                 onPressed: !_ownsShell || widget.session.isBusy
                     ? null
                     : () => _review(item),
-                child: Text(item.needsChoice ? 'Choose file' : 'Review'),
+                child: Text(
+                  item.needsChoice
+                      ? context.tr('Choose file')
+                      : context.tr('Review'),
+                ),
               ).nativeUiId(NativeUiIds.incomingReview),
             if (ready)
               TextButton(
                 onPressed: _ownsShell ? () => _dismiss(item) : null,
-                child: const Text('Dismiss'),
+                child: Text(context.tr('Dismiss')),
               ).nativeUiId(NativeUiIds.incomingDismiss),
             if (!ready)
               const Padding(
@@ -217,6 +239,7 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
     // The pending review may change routes before a hide animation finishes.
     // Remove this banner's old layout before handing ownership to that route.
     _messenger?.removeCurrentMaterialBanner();
+    inboundBannerVisible.value = false;
     try {
       final navigator = Navigator.of(context, rootNavigator: true);
       if (item.needsChoice) {
@@ -243,13 +266,17 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
 
             return SimpleDialog(
               title: Text(
-                canBatch ? 'Review shared files' : 'Choose one shared file',
+                canBatch
+                    ? choiceContext.tr('Review shared files')
+                    : choiceContext.tr('Choose one shared file'),
               ),
               children: [
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'Only files you choose are imported. Review settings before starting conversion.',
+                    choiceContext.tr(
+                      'Only files you choose are imported. Review settings before starting conversion.',
+                    ),
                   ),
                 ),
                 if (canBatch) ...[
@@ -257,13 +284,19 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
                     onPressed: item.count <= 20 - widget.session.sources.length
                         ? () => choose(-1)
                         : null,
-                    child: Text('Import all ${item.count} shared files'),
+                    child: Text(
+                      choiceContext.tr('Import all {0} shared files', [
+                        item.count,
+                      ]),
+                    ),
                   ),
                   if (item.count > 20 - widget.session.sources.length)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'A batch holds up to 20 files, including your current selection. Choose one file or share fewer files.',
+                        choiceContext.tr(
+                          'A batch holds up to 20 files, including your current selection. Choose one file or share fewer files.',
+                        ),
                       ),
                     ),
                 ],
@@ -342,14 +375,14 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
                   children: [
                     SourceSummaryCard(source: reviewed),
                     const SizedBox(height: 8),
-                    const Text('Shared from another app'),
+                    Text(context.tr('Shared from another app')),
                     const SizedBox(height: 24),
                     ActionChooser(
                       session: widget.session,
                       source: reviewed,
                       enabled: identical(widget.session.source, reviewed),
                       // Keep the established native share-test review label.
-                      heading: 'What would you like to do?',
+                      heading: context.tr('What would you like to do?'),
                       onChoose: (task) {
                         if (!taskChosen &&
                             mounted &&
@@ -397,9 +430,11 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Shared media could not be opened. Your files were retained. Try sharing it again.',
+              context.tr(
+                'Shared media could not be opened. Your files were retained. Try sharing it again.',
+              ),
             ),
           ),
         );
@@ -415,6 +450,8 @@ class _InboundMediaListenerState extends State<InboundMediaListener>
     WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(_changed);
     unawaited(_events?.cancel());
+    // Not synchronous: listeners may be mid-teardown with this widget.
+    scheduleMicrotask(() => inboundBannerVisible.value = false);
     // The enclosing ScaffoldMessenger is disposed by the application.
     super.dispose();
   }

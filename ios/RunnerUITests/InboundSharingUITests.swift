@@ -104,20 +104,32 @@ final class InboundSharingUITests: XCTestCase {
     capture("inbound-returned-library-not-ready", app)
     XCTFail("Loaded selected Library with Search and unique stable Add media required\n" + app.debugDescription)
   }
+  /// NativeUiIds.configureRoute on the persistent Setup title, any role.
+  private func setupRoute() -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: "clipsail.route.configure").firstMatch
+  }
+  /// Enabled sticky Start: the current input's NativeUiIds.input(attempt,
+  /// "start"). The encoded attempt never contains a dot, so ".start" is exact
+  /// and cannot match the separate ".start-reason" line.
+  private func stickyStarts() -> [XCUIElement] {
+    app.descendants(matching: .any).matching(NSPredicate(
+      format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@ AND label == %@",
+      "clipsail.input.id-", ".start", "Convert to MP4"))
+      .allElementsBoundByIndex.filter {
+        $0.isEnabled && $0.isHittable &&
+          $0.frame.minY > app.frame.minY + app.frame.height * 0.65
+      }
+  }
   private func explicitVideoStart() -> XCUIElement {
     // The chooser row and sticky Start share a name. Require the chooser to be
     // gone and the current Setup route before selecting its bottom Start once.
-    XCTAssertTrue(matching(app, "Ready to convert.").waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(setupRoute().waitForExistence(timeout: 30), app.debugDescription)
     observed("Shared chooser dismissed before explicit Start", timeout: 10) {
       !self.matching(self.app, "What would you like to do?").exists
     }
     var starts: [XCUIElement] = []
     observed("Unique enabled sticky Convert to MP4 Start", timeout: 20) {
-      starts = self.app.buttons.matching(NSPredicate(format: "label == %@", "Convert to MP4"))
-        .allElementsBoundByIndex.filter {
-          $0.isEnabled && $0.isHittable &&
-            $0.frame.minY > self.app.frame.minY + self.app.frame.height * 0.65
-        }
+      starts = self.stickyStarts()
       return starts.count == 1
     }
     return starts.first ?? app.buttons["Convert to MP4"].firstMatch
@@ -280,17 +292,13 @@ final class InboundSharingUITests: XCTestCase {
       guard awaitInboundConversionAudit(audit, stage: "reviewedSetup") else { return }
       // Recheck current Setup and the same unique sticky Start after the audit.
       // Exactly one actual Start gesture. No retry after an uncertain outcome.
-      guard matching(app, "Ready to convert.").exists,
+      guard setupRoute().exists,
         !matching(app, "What would you like to do?").exists,
         start.exists && start.isEnabled && start.isHittable,
         start.frame.minY > app.frame.minY + app.frame.height * 0.65 else {
         XCTFail("Reviewed Setup or explicit Start changed during host audit"); return
       }
-      let currentStarts = app.buttons.matching(NSPredicate(format: "label == %@", "Convert to MP4"))
-        .allElementsBoundByIndex.filter {
-          $0.isEnabled && $0.isHittable && $0.frame.minY > self.app.frame.minY + self.app.frame.height * 0.65
-        }
-      guard currentStarts.count == 1 else { XCTFail("Unique sticky Start required after host audit"); return }
+      guard stickyStarts().count == 1 else { XCTFail("Unique sticky Start required after host audit"); return }
       start.tap()
       XCTAssertTrue(matching(app, "Conversion complete").waitForExistence(timeout: 120), app.debugDescription)
       let result = app.buttons["View result"].firstMatch
@@ -299,7 +307,7 @@ final class InboundSharingUITests: XCTestCase {
         app.swipeUp()
       }
       XCTAssertTrue(result.exists && result.isEnabled && result.isHittable, app.debugDescription); result.tap()
-      XCTAssertTrue(matching(app, "Your video is ready.").waitForExistence(timeout: 30), app.debugDescription)
+      XCTAssertTrue(matching(app, "Open video").waitForExistence(timeout: 30), app.debugDescription)
       XCTAssertFalse(matching(app, "Import canceled.").exists,
         "A successful shared conversion must not show a canceled handoff\n" + app.debugDescription)
       capture("inbound-explicit-conversion-verified-result", app)

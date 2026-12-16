@@ -131,7 +131,7 @@ void main() {
           );
           await tester.tap(banner);
           await tester.pumpAndSettle();
-          expect(find.text('Continue queue'), findsOneWidget);
+          expect(find.textContaining('Continue ·'), findsOneWidget);
           expect(fixture.engine.videoCount, 0);
           expect(fixture.session.isConverting, isFalse);
           expect(
@@ -166,16 +166,54 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expectBadge(tester, 0);
+          // Nothing is pending, but the interrupted, failed and canceled
+          // members still need a decision. The badge used to hide here, which
+          // left failed files invisible from other tabs; it now shows the
+          // needs-attention count (3) instead of a pending count.
+          expectBadge(tester, 3);
           expect(find.byKey(const ValueKey('active-job')), findsNothing);
           await tester.tap(
             find.descendant(of: navigation(), matching: find.text('Queue')),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Start queue'), findsNothing);
-          expect(find.text('Continue queue'), findsNothing);
-          expect(find.textContaining('1 interrupted'), findsOneWidget);
+          expect(find.textContaining('Start '), findsNothing);
+          expect(find.textContaining('Continue ·'), findsNothing);
+          expect(find.textContaining('1 stopped'), findsOneWidget);
           expect(fixture.engine.videoCount, 0);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await tester.runAsync(() => fixture.dispose(disposeSession: false));
+        }
+      },
+    );
+
+    testWidgets(
+      '$platform attention-only queue shows an error-coloured count',
+      (tester) async {
+        final fixture = (await tester.runAsync(
+          () => fixtureWith([
+            QueueMemberState.completed,
+            QueueMemberState.failed,
+            QueueMemberState.completed,
+          ]),
+        ))!;
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(platform: platform),
+              home: ConverterShell(loadSession: () async => fixture.session),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(fixture.session.pendingWorkCount, 0);
+          expectBadge(tester, 1);
+          final badge = tester.widget<Badge>(
+            find
+                .descendant(of: navigation(), matching: find.byType(Badge))
+                .first,
+          );
+          final scheme = Theme.of(tester.element(navigation())).colorScheme;
+          expect(badge.backgroundColor, scheme.error);
         } finally {
           await tester.pumpWidget(const SizedBox());
           await tester.runAsync(() => fixture.dispose(disposeSession: false));
@@ -243,7 +281,8 @@ void main() {
           await _pumpWork(
             tester,
             running,
-            reason: 'Actual queue future must finish after releasing the engine',
+            reason:
+                'Actual queue future must finish after releasing the engine',
           );
           expect(fixture.session.queue.isRunning, isFalse);
           await tester.pumpAndSettle();
@@ -256,7 +295,7 @@ void main() {
           );
           await tester.tap(find.byKey(const ValueKey('active-job')));
           await tester.pumpAndSettle();
-          expect(find.text('Continue queue'), findsOneWidget);
+          expect(find.textContaining('Continue ·'), findsOneWidget);
           expect(fixture.engine.videoCount, 1);
         } finally {
           if (!release.isCompleted) release.complete();

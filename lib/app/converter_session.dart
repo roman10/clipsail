@@ -162,10 +162,20 @@ class ConverterSession extends ChangeNotifier {
         _foregroundCheck() &&
         routeCurrent() &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    // Library previews restart as Result dismisses and hold the app owner;
+    // withAppTools silently refuses a busy owner, which would lose this
+    // once-only attempt and its completion count. Like Start, the review
+    // preempts that optional work, at each of its owner acquisitions (the
+    // previews may restart during the native prepare in between).
+    Future<void> idle(Future<void> Function() body) async {
+      if (hasPreemptibleThumbnail) await stopLibraryThumbnail();
+      await withAppTools(body);
+    }
+
     await reviews.consider(
       id,
       canPresent: current,
-      idle: withAppTools,
+      idle: idle,
       verify: () async {
         final job = jobs.retainedRecords
             .where((job) => job.id == id)
@@ -613,22 +623,35 @@ class ConverterSession extends ChangeNotifier {
     });
   }
 
+  bool _previewActive = false;
+
+  /// Setup's filmstrip holds the operation owner (so Start waits for it).
+  /// Presentation only: it lets Setup say why Start is unavailable.
+  bool get isPreparingPreview => _previewActive;
+
   /// Ephemeral previews share the same operation owner as import and encode.
   Future<List<Uint8List>> previewFrames(SelectedSource reviewed) async {
     if (isBusy || _disposed || !identical(reviewed, source)) return const [];
     List<Uint8List> frames = const [];
     await withAppTools(() async {
-      final verified = await inputs.store.read(reviewed.input.attempt);
-      if (!identical(reviewed, source) ||
-          verified.sha256 != reviewed.input.sha256 ||
-          verified.bytes != reviewed.input.bytes) {
-        throw const MediaFailure(MediaError.inputUnavailable);
+      // Set before the first await and cleared before the owner releases and
+      // notifies, so every rebuild sees the same state as isBusy.
+      _previewActive = true;
+      try {
+        final verified = await inputs.store.read(reviewed.input.attempt);
+        if (!identical(reviewed, source) ||
+            verified.sha256 != reviewed.input.sha256 ||
+            verified.bytes != reviewed.input.bytes) {
+          throw const MediaFailure(MediaError.inputUnavailable);
+        }
+        frames = await _previewFilmstrip.extract(
+          input: verified.file,
+          temporaryRoot: await getTemporaryDirectory(),
+        );
+        if (!identical(reviewed, source)) frames = const [];
+      } finally {
+        _previewActive = false;
       }
-      frames = await _previewFilmstrip.extract(
-        input: verified.file,
-        temporaryRoot: await getTemporaryDirectory(),
-      );
-      if (!identical(reviewed, source)) frames = const [];
     });
     return frames;
   }
@@ -1758,6 +1781,7 @@ class ConverterSession extends ChangeNotifier {
         required = StorageBudget.conversionBytes(
           plan.duration,
           plan.videoBitrate + plan.audioBitrate,
+          payloadFactor: StorageBudget.videoPayloadFactor,
         );
       } else {
         if (!media.hasAudio) throw const MediaFailure(MediaError.noAudio);

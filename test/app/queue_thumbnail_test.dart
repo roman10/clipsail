@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:video_converter/features/queue/queue_row.dart';
 import 'package:video_converter/features/queue/queue_thumbnail.dart';
 import 'package:video_converter/features/queue/queue_page.dart' as batch;
 import 'package:video_converter/features/queue/queue_reselect_page.dart';
@@ -245,6 +246,29 @@ void main() {
     c.update([], enabled: false);
     c.dispose();
   });
+  test(
+    'hiding the tab during a running encode keeps the preview without a read',
+    () async {
+      final c = QueueThumbnailController(f.session);
+      final ready = Completer<void>();
+      c.addListener(() {
+        if (c.image(job) != null && !ready.isCompleted) ready.complete();
+      });
+      c.update([job], enabled: true);
+      await ready.future.timeout(const Duration(seconds: 3));
+      final running = job.update(state: JobState.processing);
+      await f.session.withAppTools(() async {
+        c.update([], enabled: false); // Tab switched away mid-encode.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        c.update([running], enabled: true); // Back on the Queue tab.
+        expect(c.image(running), thumbnailImage());
+      });
+      expect(frames.calls, 1);
+      await c.stop();
+      expect(c.image(running), isNull);
+      c.dispose();
+    },
+  );
   test('pause after first publication prevents a second row read between operations', () async {
     final second = await f.session.jobs.store.create(
       f.session.source!.input.file,
@@ -339,12 +363,15 @@ void main() {
           await tester.pump();
           expect(find.byType(SliverReorderableList), findsOneWidget);
           final row = find.byKey(ValueKey('queue-member-${job.id}'));
-          await tester.tap(
-            find.descendant(
-              of: row,
-              matching: find.widgetWithText(TextButton, action),
-            ),
-          );
+          if (action == 'Remove') {
+            await tester.tap(
+              find.descendant(of: row, matching: find.byIcon(Icons.close)),
+            );
+          } else {
+            await tester.longPress(row);
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(action));
+          }
           await tester.pump();
           expect(frames.cancels, 1);
           expect(f.session.queue.record!.members.first.jobId, job.id);
@@ -430,7 +457,7 @@ void main() {
           );
           final callback = tester
               .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Save 1 done'),
+                find.widgetWithText(FilledButton, 'Save 1 result'),
               )
               .onPressed!;
           callback();
@@ -532,13 +559,14 @@ void main() {
             );
           });
           await _pumpUntil(tester, () => frames.entered.isCompleted);
-          final button = find.widgetWithText(
-            OutlinedButton,
-            'Reselect original',
-          );
-          await tester.ensureVisible(button);
+          final row = find.byKey(ValueKey('queue-member-${job.id}'));
+          await tester.ensureVisible(row);
           await tester.pump();
-          final callback = tester.widget<OutlinedButton>(button).onPressed!;
+          final callback = tester
+              .widget<QueueRow>(row)
+              .actions
+              .singleWhere((a) => a.label == 'Reselect original')
+              .onSelected;
           callback();
           await tester.pump();
           expect(frames.cancels, 1);
@@ -658,9 +686,12 @@ void main() {
       },
     );
   }
-  for (final hide in ['scroll', 'tab', 'route']) {
+  for (final hide in ['scroll', 'background', 'tab', 'route']) {
+    final evicts = hide == 'scroll' || hide == 'background';
     testWidgets(
-      'verified resized image is evicted when $hide hides its mounted row',
+      evicts
+          ? 'verified resized image is evicted when $hide hides its mounted row'
+          : '$hide hide keeps the verified image and returns without a re-read',
       (tester) async {
         await runWidgetCase(tester, () async {
           var active = true;
@@ -718,6 +749,10 @@ void main() {
               find.byType(SingleChildScrollView),
               const Offset(0, -600),
             );
+          } else if (hide == 'background') {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.paused,
+            );
           } else if (hide == 'tab') {
             refresh(() => active = false);
           } else {
@@ -730,8 +765,30 @@ void main() {
                 );
           }
           await tester.pumpAndSettle();
-          expect(find.byType(Image, skipOffstage: false), findsNothing);
-          expect(PaintingBinding.instance.imageCache.containsKey(key), isFalse);
+          if (evicts) {
+            expect(
+              PaintingBinding.instance.imageCache.containsKey(key),
+              isFalse,
+            );
+            if (hide == 'background') {
+              // No frames run while paused; the dropped preview shows as the
+              // type icon on resume, before any (delayed) regeneration.
+              tester.binding.handleAppLifecycleStateChanged(
+                AppLifecycleState.resumed,
+              );
+              await tester.pump();
+            }
+            expect(find.byType(Image, skipOffstage: false), findsNothing);
+          } else {
+            if (hide == 'tab') {
+              refresh(() => active = true);
+            } else {
+              tester.state<NavigatorState>(find.byType(Navigator)).pop();
+            }
+            await tester.pumpAndSettle();
+            // Shown straight from memory: same provider, no new native read.
+            expect(tester.widget<Image>(find.byType(Image)).image, image.image);
+          }
           expect(frames.calls, 1);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -739,6 +796,50 @@ void main() {
       },
     );
   }
+  testWidgets('a dialog over the Queue keeps its preview without re-reading', (
+    tester,
+  ) async {
+    await runWidgetCase(tester, () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: QueueThumbnailScope(
+            session: f.session,
+            active: true,
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: QueueThumbnail(
+                  job: job,
+                  size: 32,
+                  icon: Icons.video_file,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await _pumpUntil(
+        tester,
+        () => frames.entered.isCompleted && !f.session.isGeneratingThumbnail,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      final provider = tester.widget<Image>(find.byType(Image)).image;
+      showDialog<void>(
+        context: tester.element(find.byType(QueueThumbnail)),
+        builder: (_) => const AlertDialog(content: Text('Over Queue')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Over Queue'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Image>(find.byType(Image)).image, provider);
+      expect(frames.calls, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
   testWidgets(
     'only visible rows in active current route may read; hidden tab cancels',
     (tester) async {

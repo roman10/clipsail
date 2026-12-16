@@ -235,6 +235,61 @@ class QueueController extends ChangeNotifier {
       ),
     );
   });
+  /// Undo for [removeWaiting]: the member keeps its position in the record, so
+  /// it returns to its original place. Only an exact current removed member of
+  /// [queueId] whose job is still retained and unfinished can come back.
+  Future<void> restoreRemoved(String jobId, {String? queueId}) =>
+      _change((r) {
+        if (queueId != null && r?.id != queueId) {
+          throw StateError('The queue changed');
+        }
+        final member = r!.members.where((m) => m.jobId == jobId).firstOrNull;
+        final job = _job(jobId);
+        if (member == null ||
+            member.state != QueueMemberState.removed ||
+            job == null ||
+            job.state == JobState.completed ||
+            job.state == JobState.deleted ||
+            job.historyRemoved) {
+          throw StateError('This member cannot be restored');
+        }
+        return r.update(
+          members: r.members.map(
+            (m) =>
+                m.jobId == jobId ? m.withState(QueueMemberState.waiting) : m,
+          ),
+        );
+      });
+
+  /// Forgets a finished queue. Only the queue record is deleted; jobs, results,
+  /// staged inputs and export journals are never touched, so Library keeps
+  /// every result. Refused while anything is waiting or running.
+  Future<void> clearFinished() {
+    _pendingMutations++;
+    final work = _mutations.then((_) async {
+      try {
+        final old = _record;
+        if (old == null) return;
+        if (_running ||
+            jobs.isRunning ||
+            old.members.any(
+              (m) =>
+                  m.state == QueueMemberState.waiting ||
+                  m.state == QueueMemberState.running,
+            )) {
+          throw StateError('Only a finished queue can be cleared');
+        }
+        await store.clear(expectedRevision: old.revision);
+        _record = null;
+        notifyListeners();
+      } finally {
+        _pendingMutations--;
+      }
+    });
+    _mutations = work.catchError((Object _) {});
+    return work;
+  }
+
   Future<void> retry(String jobId) async {
     await _ensureAdmissions([jobId]);
     return _change((r) {

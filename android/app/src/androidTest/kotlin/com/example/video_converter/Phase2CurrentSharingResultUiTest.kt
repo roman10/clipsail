@@ -310,7 +310,7 @@ class Phase2CurrentSharingResultUiTest {
     @Test fun currentRealSingleSendReviewedFilenameExplicitStartResultAndDoneEquivalentToLibrary() {
         receiveActualSend(); reviewedSetup(); verifyNewResult()
         await("Actual completed processing UI") { ownForeground(); has("Conversion complete") && actions("View result").size == 1 }
-        action("View result").click(); await("Current verified Result") { ownForeground(); has("Your video is ready.") }
+        action("View result").click(); await("Current verified Result") { ownForeground(); has("Open video") }
         action("Open video") // Presence only: never launch platform viewer.
         capture("new-current-shared-result"); checkpoint("committedResult")
         // Android MaterialPageRoute has no literal Done. This existing action

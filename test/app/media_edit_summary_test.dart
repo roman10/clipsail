@@ -86,7 +86,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: ResultView(controller: controller)),
       );
-      await tester.pumpAndSettle();
+      // Not pumpAndSettle: the arrival animations would advance fake time
+      // far enough to start the optional preview work, which this test never
+      // drains.
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.scrollUntilVisible(find.text('No sound'), 200);
       expect(
         tester.widget<MediaEditSummary>(find.byType(MediaEditSummary)).edits,

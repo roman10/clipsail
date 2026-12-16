@@ -5,7 +5,6 @@ Requires librsvg's rsvg-convert and host FFmpeg; exports opaque native RGB,
 Play's required 32-bit sRGB PNG, and Android adaptive
 and monochrome vectors from the same checked-in path data.
 """
-import json
 from pathlib import Path
 import struct
 import zlib
@@ -45,16 +44,7 @@ def png(size, target, play_rgba=False):
 
 
 icons = ROOT / 'ios/Runner/Assets.xcassets/AppIcon.appiconset'
-manifest = json.loads((icons / 'Contents.json').read_text())
-manifest['images'] = [item for item in manifest['images'] if item['idiom'] != 'ipad']
-files = {item['filename'] for item in manifest['images']}
-for item in manifest['images']:
-    size = round(float(item['size'].split('x')[0]) * float(item['scale'].removesuffix('x')))
-    png(size, icons / item['filename'])
-for old in icons.glob('*.png'):
-    if old.name not in files:
-        old.unlink()
-(icons / 'Contents.json').write_text(json.dumps(manifest, indent=2) + '\n')
+png(1024, icons / 'Icon-App-1024x1024@1x.png')
 res = ROOT / 'android/app/src/main/res'
 for density, size in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
     png(size, res / f'mipmap-{density}/ic_launcher.png')
@@ -84,4 +74,4 @@ for api in (26, 33):
     (directory / 'ic_launcher.xml').write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/ic_launcher_background"/>\n  <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n' + mono + '</adaptive-icon>\n')
 png(512, ROOT / 'distribution/store-assets/play-icon-512.png', play_rgba=True)
 png(1024, ROOT / 'distribution/store-assets/app-icon-1024.png')
-print('ClipSail icon exports complete (opaque native RGB; Play RGBA/sRGB; phone asset set).')
+print('ClipSail icon exports complete (opaque native RGB; Play RGBA/sRGB; universal iOS asset).')

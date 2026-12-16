@@ -108,16 +108,22 @@ void main() {
         MaterialApp(home: SourcePage(loadSession: () async => f.session)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2 selected files'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('2 files · '), 200);
+      expect(find.textContaining('2 files · '), findsOneWidget);
       final inspected = f.engine.probeCount;
       batch.pickerCanceled = true;
       await tester.runAsync(() => f.session.acquireMany(InputKind.files));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Import canceled. 2 files remain selected.'),
+        -200,
+      );
       expect(
         find.text('Import canceled. 2 files remain selected.'),
         findsOneWidget,
       );
-      expect(find.text('2 selected files'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('2 files · '), 200);
+      expect(find.textContaining('2 files · '), findsOneWidget);
       expect(find.text('0 files added. 0 files need attention.'), findsNothing);
       expect(f.session.sources, orderedEquals(selected));
       expect(f.session.acquisitionIssues, isEmpty);
@@ -188,7 +194,7 @@ void main() {
       expect(find.byType(QueuePage), findsOneWidget);
       expect(f.session.jobs.records.length, 1);
       expect(f.engine.videoCount, 0);
-      expect(find.text('Start queue'), findsOneWidget);
+      expect(find.text('Start 1 file'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -213,10 +219,16 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(home: QueuePage(session: f.session)));
       await settleIO(tester);
-      expect(find.text('Start queue'), findsOneWidget);
+      expect(find.text('Start 3 files'), findsOneWidget);
+      expect(find.text('3 files ready'), findsOneWidget);
+      expect(find.text('Cancel queue'), findsNothing);
       expect(f.engine.videoCount, 0);
-      await tester.tap(find.text('Cancel queue').first);
+      await tester.tap(find.byType(PopupMenuButton<int>));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel queue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel this queue?'), findsOneWidget);
+      expect(f.session.queue.record!.count(QueueMemberState.canceled), 0);
       await tester.tap(find.widgetWithText(FilledButton, 'Cancel queue'));
       await settleIO(tester);
       expect(f.session.queue.record!.count(QueueMemberState.canceled), 3);

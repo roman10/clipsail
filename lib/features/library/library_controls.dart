@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../../inputs/input_types.dart';
 import '../../shared/adaptive.dart';
+import '../../shared/native_ui_ids.dart';
 import 'library_model.dart';
+import '../../l10n/app_strings.dart';
 
 /// Search field: a pill-shaped Material field on Android, Cupertino field on iOS.
 class LibrarySearch extends StatelessWidget {
@@ -24,7 +26,7 @@ class LibrarySearch extends StatelessWidget {
       return CupertinoTextField(
         controller: controller,
         onChanged: onChanged,
-        placeholder: 'Search',
+        placeholder: context.tr('Search'),
         textInputAction: TextInputAction.search,
         padding: const EdgeInsetsDirectional.symmetric(vertical: 14),
         prefix: Padding(
@@ -34,7 +36,7 @@ class LibrarySearch extends StatelessWidget {
           ),
         ),
         suffix: IconButton(
-          tooltip: 'Clear search',
+          tooltip: context.tr('Clear search'),
           icon: const Icon(Icons.cancel, size: 20),
           color: colors.onSurfaceVariant,
           onPressed: () {
@@ -62,14 +64,14 @@ class LibrarySearch extends StatelessWidget {
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: 'Search',
+        hintText: context.tr('Search'),
         filled: true,
         fillColor: colors.surfaceContainerHigh,
         prefixIcon: const Icon(Icons.search),
         suffixIcon: controller.text.isEmpty
             ? null
             : IconButton(
-                tooltip: 'Clear search',
+                tooltip: context.tr('Clear search'),
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   controller.clear();
@@ -85,48 +87,64 @@ class LibrarySearch extends StatelessWidget {
   }
 }
 
-/// Single-select filter. Android shows chips. iOS shows a segmented control
-/// for the media types and a separate button for work that needs attention.
+/// Single-select media-type filter. Android shows a wrapping row of chips and
+/// appends [trailing] (sort and layout) after it. iOS shows a
+/// segmented control with [trailing] beneath it. 'Needs attention' is not a
+/// chip: see LibraryAttentionStrip.
 class LibraryFilters extends StatelessWidget {
   const LibraryFilters({
     super.key,
     required this.filter,
-    required this.attention,
     required this.onChanged,
+    this.trailing = const [],
   });
   final LibraryFilter filter;
-  final int attention;
   final ValueChanged<LibraryFilter> onChanged;
+  final List<Widget> trailing;
 
-  String _label(LibraryFilter value) => value == LibraryFilter.attention
-      ? 'Needs attention${attention > 0 ? ' · $attention' : ''}'
-      : value.label;
+  static const kinds = [
+    LibraryFilter.all,
+    LibraryFilter.video,
+    LibraryFilter.audio,
+  ];
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     if (!usesCupertino(context)) {
-      return Wrap(
-        spacing: 8,
+      // Chips wrap to a second line instead of scrolling, so no label is ever
+      // clipped beside the trailing icon buttons at large text scales.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final value in LibraryFilter.values)
-            ChoiceChip(
-              label: Text(_label(value)),
-              selected: filter == value,
-              showCheckmark: true,
-              onSelected: (_) => onChanged(value),
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 0,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final value in kinds)
+                  ChoiceChip(
+                    label: Text(context.tr(value.label)),
+                    selected: filter == value,
+                    showCheckmark: true,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                    onSelected: (_) => onChanged(value),
+                  ),
+              ],
             ),
+          ),
+          ...trailing,
         ],
       );
     }
-    const kinds = [LibraryFilter.all, LibraryFilter.video, LibraryFilter.audio];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CupertinoSlidingSegmentedControl<LibraryFilter>(
           groupValue: kinds.contains(filter) ? filter : null,
           backgroundColor: colors.surfaceContainerHigh,
-          thumbColor: colors.primaryContainer,
+          thumbColor: colors.primary,
           onValueChanged: (value) {
             if (value != null) onChanged(value);
           },
@@ -135,48 +153,29 @@ class LibraryFilters extends StatelessWidget {
               value: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
-                  value.label,
+                  context.tr(value.label),
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: filter == value
                         ? FontWeight.w600
                         : FontWeight.w500,
                     color: filter == value
-                        ? colors.onPrimaryContainer
+                        ? colors.onPrimary
                         : colors.onSurface,
                   ),
                 ),
               ),
           },
         ),
-        if (attention > 0 || filter == LibraryFilter.attention)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: filter == LibraryFilter.attention
-                ? CupertinoButton.filled(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    onPressed: () => onChanged(LibraryFilter.all),
-                    child: Text(_label(LibraryFilter.attention)),
-                  )
-                : CupertinoButton.tinted(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    onPressed: () => onChanged(LibraryFilter.attention),
-                    child: Text(_label(LibraryFilter.attention)),
-                  ),
-          ),
+        if (trailing.isNotEmpty)
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: trailing),
       ],
     );
   }
 }
 
-/// Sort trigger with a text label for the current order: a popup menu on
-/// Android and an action sheet on iOS.
+/// Icon-only sort trigger (the current order is in its semantics): a popup
+/// menu on Android and an action sheet on iOS.
 class LibrarySortMenu extends StatelessWidget {
   const LibrarySortMenu({
     super.key,
@@ -190,18 +189,18 @@ class LibrarySortMenu extends StatelessWidget {
     final choice = await showCupertinoModalPopup<LibrarySort>(
       context: context,
       builder: (context) => CupertinoActionSheet(
-        title: const Text('Sort by'),
+        title: Text(context.tr('Sort by')),
         actions: [
           for (final value in LibrarySort.values)
             CupertinoActionSheetAction(
               isDefaultAction: value == sort,
               onPressed: () => Navigator.pop(context, value),
-              child: Text(value.label),
+              child: Text(context.tr(value.label)),
             ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel')),
         ),
       ),
     );
@@ -210,54 +209,35 @@ class LibrarySortMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final current = context.tr(sort.label);
     if (usesCupertino(context)) {
-      return CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        onPressed: () => _sheet(context),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(sort.label, style: const TextStyle(fontSize: 15)),
-            ),
-            const SizedBox(width: 4),
-            const ExcludeSemantics(child: Icon(Icons.unfold_more, size: 18)),
-          ],
+      return MergeSemantics(
+        child: Semantics(
+          value: current,
+          child: IconButton(
+            tooltip: context.tr('Sort by'),
+            onPressed: () => _sheet(context),
+            icon: const Icon(Icons.swap_vert),
+          ),
         ),
       );
     }
-    return PopupMenuButton<LibrarySort>(
-      tooltip: 'Sort by',
-      initialValue: sort,
-      onSelected: onChanged,
-      itemBuilder: (_) => [
-        for (final value in LibrarySort.values)
-          CheckedPopupMenuItem(
-            value: value,
-            checked: value == sort,
-            child: Text(value.label),
-          ),
-      ],
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: Icon(Icons.swap_vert, size: 18, color: colors.onSurface),
+    return MergeSemantics(
+      child: Semantics(
+        value: current,
+        child: PopupMenuButton<LibrarySort>(
+          tooltip: context.tr('Sort by'),
+          icon: const Icon(Icons.swap_vert),
+          initialValue: sort,
+          onSelected: onChanged,
+          itemBuilder: (_) => [
+            for (final value in LibrarySort.values)
+              CheckedPopupMenuItem(
+                value: value,
+                checked: value == sort,
+                child: Text(context.tr(value.label)),
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  sort.label,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -266,33 +246,42 @@ class LibrarySortMenu extends StatelessWidget {
 
 /// Asks where new media comes from: a bottom sheet on Android and an action
 /// sheet on iOS. Resolves after the sheet closes with the chosen picker.
+///
+/// [onImportedCopies], when given, adds an entry that opens the existing
+/// imported-copies list. Callers pass it only when copies exist.
 Future<void> chooseMedia(
   BuildContext context,
-  ValueChanged<InputKind?> onAddMedia,
-) async {
-  final InputKind? kind;
+  ValueChanged<InputKind?> onAddMedia, {
+  VoidCallback? onImportedCopies,
+}) async {
+  final Object? kind;
   if (usesCupertino(context)) {
-    kind = await showCupertinoModalPopup<InputKind>(
+    kind = await showCupertinoModalPopup<Object>(
       context: context,
       builder: (context) => CupertinoActionSheet(
         actions: [
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, InputKind.photos),
-            child: const Text('Photos & videos'),
+            child: Text(context.tr('Photos & videos')),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context, InputKind.files),
-            child: const Text('Files'),
+            child: Text(context.tr('Files')),
           ),
+          if (onImportedCopies != null)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(context, _importedCopiesChoice),
+              child: Text(context.tr('Imported copies')),
+            ).nativeUiId(NativeUiIds.addMediaImportedCopies),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel')),
         ),
       ),
     );
   } else {
-    kind = await showModalBottomSheet<InputKind>(
+    kind = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -302,24 +291,37 @@ Future<void> chooseMedia(
             children: [
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Photos & videos'),
+                title: Text(context.tr('Photos & videos')),
                 onTap: () => Navigator.pop(context, InputKind.photos),
               ),
               ListTile(
                 leading: const Icon(Icons.folder_open_outlined),
-                title: const Text('Files'),
+                title: Text(context.tr('Files')),
                 onTap: () => Navigator.pop(context, InputKind.files),
               ),
+              if (onImportedCopies != null)
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(context.tr('Imported copies')),
+                  onTap: () => Navigator.pop(context, _importedCopiesChoice),
+                ).nativeUiId(NativeUiIds.addMediaImportedCopies),
             ],
           ),
         ),
       ),
     );
   }
-  if (kind != null) onAddMedia(kind);
+  if (kind == _importedCopiesChoice) {
+    onImportedCopies?.call();
+  } else if (kind is InputKind) {
+    onAddMedia(kind);
+  }
 }
 
-/// Labeled view choices preserve the current search/filter/selection context.
+const Object _importedCopiesChoice = 'imported-copies';
+
+/// One button that offers the other layout. Changing layout keeps the
+/// search, filter and selection context and never opens or probes media.
 class LibraryLayoutToggle extends StatelessWidget {
   const LibraryLayoutToggle({
     super.key,
@@ -330,23 +332,13 @@ class LibraryLayoutToggle extends StatelessWidget {
   final ValueChanged<LibraryLayout> onChanged;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final choice in LibraryLayout.values)
-        IconButton(
-          tooltip: choice == LibraryLayout.list ? 'List view' : 'Grid view',
-          isSelected: choice == layout,
-          onPressed: () => onChanged(choice),
-          icon: Icon(
-            choice == LibraryLayout.list
-                ? Icons.view_list_outlined
-                : Icons.grid_view_outlined,
-          ),
-          selectedIcon: Icon(
-            choice == LibraryLayout.list ? Icons.view_list : Icons.grid_view,
-          ),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final toGrid = layout == LibraryLayout.list;
+    return IconButton(
+      tooltip: toGrid ? context.tr('Grid view') : context.tr('List view'),
+      onPressed: () =>
+          onChanged(toGrid ? LibraryLayout.grid : LibraryLayout.list),
+      icon: Icon(toGrid ? Icons.grid_view_outlined : Icons.view_list_outlined),
+    );
+  }
 }

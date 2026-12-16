@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:video_converter/commerce/commerce_controller.dart';
 import 'package:video_converter/commerce/entitlement_verifier.dart';
 import 'package:video_converter/commerce/native_store.dart';
 import 'package:video_converter/commerce/store_contract.dart';
 import 'package:video_converter/features/commerce/pro_page.dart';
+import 'package:video_converter/l10n/app_strings.dart';
 
 import 'commerce_controller_test.dart' show FakeStore, FakeVerifier;
 
@@ -92,6 +94,46 @@ void main() {
     expect(createNativeCommerce(), isNull);
     expect(calls, isEmpty);
   });
+
+  testWidgets(
+    'iOS Pro opens Apple EULA and privacy without starting checkout',
+    (tester) async {
+      const media = MethodChannel('video_converter/media_platform');
+      final opened = <String>[];
+      messenger.setMockMethodCallHandler(media, (call) async {
+        expect(call.method, 'openProjectLink');
+        opened.add((call.arguments as Map)['url'] as String);
+        return opened.length == 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      final commerce = CommerceController(
+        store: store,
+        verifier: NativeEntitlementVerifier(store),
+      );
+      try {
+        await commerce.initialize();
+        await tester.pumpWidget(MaterialApp(home: ProPage(commerce: commerce)));
+        for (final label in ['Terms', 'Privacy']) {
+          final link = find.text(label);
+          await tester.scrollUntilVisible(link, 200);
+          await tester.pumpAndSettle();
+          await tester.tap(link);
+          await tester.pumpAndSettle();
+        }
+        expect(opened, [
+          'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+          'https://clipsail.app/privacy',
+        ]);
+        expect(find.text('Could not open the link.'), findsOneWidget);
+        expect(find.text(opened.last), findsOneWidget);
+        expect(calls.where((call) => call.method == 'purchase'), isEmpty);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        commerce.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   for (final kind in StoreProductKind.values) {
     testWidgets(
@@ -868,6 +910,45 @@ void main() {
   });
 
   testWidgets(
+    'purchase screen localizes billing terms without changing native prices',
+    (tester) async {
+      const locale = Locale('fr');
+      await tester.runAsync(() => AppStrings.delegate.load(locale));
+      final commerce = CommerceController(
+        store: store,
+        verifier: NativeEntitlementVerifier(store),
+      );
+      try {
+        await commerce.initialize();
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            supportedLocales: const [locale],
+            localizationsDelegates: const [
+              AppStrings.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            home: ProPage(commerce: commerce),
+          ),
+        );
+        expect(
+          find.text('₹99 par mois · renouvellement automatique'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('₹1,499 en un seul paiement · aucun frais récurrent'),
+          findsOneWidget,
+        );
+        expect(find.text('S’abonner · ₹99 par mois'), findsOneWidget);
+        expect(calls.where((call) => call.method == 'purchase'), isEmpty);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        commerce.dispose();
+      }
+    },
+  );
+
+  testWidgets(
     'purchase screen uses native prices, clear terms and explicit action',
     (tester) async {
       final commerce = CommerceController(
@@ -902,4 +983,87 @@ void main() {
       commerce.dispose();
     },
   );
+
+  // App Review always taps Restore, usually with an account that owns nothing.
+  testWidgets('Apple Restore with nothing to restore is a friendly result', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    store.close();
+    store = NativeStoreGateway(
+      platform: StorePlatform.apple,
+      methods: channel,
+      events: const Stream.empty(),
+    );
+    final none = {
+      'entitlement': {
+        'status': 'none',
+        'source': 'platformCurrent',
+        'platform': 'apple',
+        'kind': null,
+        'checkedAtMs': DateTime.utc(2026, 12, 15).millisecondsSinceEpoch,
+        'storeExpiresAtMs': null,
+        'subscriptionState': null,
+        'graceExpiresAtMs': null,
+      },
+      'deliveries': [],
+    };
+    handler = (call) async => switch (call.method) {
+      'loadCatalog' => {
+        'availability': 'available',
+        'products': [
+          {
+            'selectionId': 'month',
+            'platform': 'apple',
+            'productId': 'app.clipsail.converter.pro.monthly',
+            'kind': 'subscription',
+            'period': 'month',
+            'title': 'Monthly',
+            'localizedPrice': r'$3.99',
+          },
+        ],
+      },
+      'refreshEntitlement' => none,
+      // Native returns only current verified ownership after AppStore.sync().
+      'restore' => [],
+      _ => throw MissingPluginException(),
+    };
+    final commerce = CommerceController(
+      store: store,
+      verifier: NativeEntitlementVerifier(store),
+    );
+    await commerce.initialize();
+    await tester.pumpWidget(MaterialApp(home: ProPage(commerce: commerce)));
+    await tester.ensureVisible(find.text('Restore purchases'));
+    await tester.tap(find.text('Restore purchases'));
+    await tester.pumpAndSettle();
+    expect(commerce.busy, isFalse);
+    expect(commerce.restoreFailed, isFalse);
+    expect(commerce.purchaseStatus, PurchaseStatus.restored);
+    expect(commerce.entitlementStatus, EntitlementStatus.none);
+    expect(
+      find.text('No current Pro purchase was found in this store account.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('could not complete'), findsNothing);
+    expect(find.textContaining('could not be confirmed'), findsNothing);
+    expect(find.byKey(const ValueKey('pro-current-entitlement')), findsNothing);
+    // Offers stay purchasable; nothing is finished or bought by Restore.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('pro-buy')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(calls.where((c) => c.method == 'restore'), hasLength(1));
+    expect(
+      calls.where(
+        (c) => c.method == 'purchase' || c.method == 'completeDelivery',
+      ),
+      isEmpty,
+    );
+    await tester.pumpWidget(const SizedBox());
+    commerce.dispose();
+  });
 }

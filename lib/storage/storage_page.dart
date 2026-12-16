@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'cache_maintenance.dart';
+import '../l10n/app_strings.dart';
 
 class StoragePage extends StatefulWidget {
   const StoragePage({
@@ -18,7 +19,7 @@ class _StoragePageState extends State<StoragePage> {
   CacheInventory? inventory;
   bool busy = true;
   String status = 'Checking private storage…';
-  String size(int bytes) => '${(bytes / 1000000).toStringAsFixed(2)} MB';
+  String size(int bytes) => '${context.numbers.fixed(bytes / 1000000, 2)} MB';
   @override
   void initState() {
     super.initState();
@@ -51,19 +52,22 @@ class _StoragePageState extends State<StoragePage> {
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Clear unused temporary copies?'),
+        title: Text(context.tr('Clear unused temporary copies?')),
         scrollable: true,
         content: Text(
-          'Remove ${reviewed.length} unused private copies (${size(inventory!.reclaimableBytes)})? Originals, saved jobs, completed results, reviewed reports and external copies stay available. Changed or newly referenced copies will be skipped.',
+          context.tr(
+            'Remove {0} unused private copies ({1})? Originals, saved jobs, completed results, reviewed reports and external copies stay available. Changed or newly referenced copies will be skipped.',
+            [reviewed.length, size(inventory!.reclaimableBytes)],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep copies'),
+            child: Text(context.tr('Keep copies')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear copies'),
+            child: Text(context.tr('Clear copies')),
           ),
         ],
       ),
@@ -98,45 +102,55 @@ class _StoragePageState extends State<StoragePage> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('App storage')),
+      appBar: AppBar(title: Text(context.tr('App storage'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             Text(
               widget.retentionEnabled
-                  ? 'Unused temporary files expire after 24 hours and staged inputs after seven days, checked on launch, return to the app and hourly while idle. Active work, your current selection and uncertain-save dependencies stay protected. Completed results stay until explicitly deleted in Library. Removing a Library entry only hides it. Originals and external saved copies are never removed.'
-                  : 'Manage private temporary copies. Inputs used by saved jobs or your current selection are retained, including interrupted jobs. Completed results and reviewed reports remain until a separate explicit deletion. No automatic expiry is currently enabled. Removing a Library entry only hides it; use Delete app result in Library to remove a completed output. External saved copies are separate.',
+                  ? context.tr(
+                      'Unused temporary files expire after 24 hours and staged inputs after seven days, checked on launch, return to the app and hourly while idle. Active work, your current selection and uncertain-save dependencies stay protected. Completed results stay until explicitly deleted in Library. Removing a Library entry only hides it. Originals and external saved copies are never removed.',
+                    )
+                  : context.tr(
+                      'Manage private temporary copies. Inputs used by saved jobs or your current selection are retained, including interrupted jobs. Completed results and reviewed reports remain until a separate explicit deletion. No automatic expiry is currently enabled. Removing a Library entry only hides it; use Delete app result in Library to remove a completed output. External saved copies are separate.',
+                    ),
             ),
             const SizedBox(height: 16),
             if (inventory case final value?) ...[
-              Text('Managed storage: ${size(value.bytes)}'),
-              const Text(
-                'Logical file bytes in app storage, excluding the installed app and external saved copies. This is not available device space.',
+              Text(context.tr('Managed storage: {0}', [size(value.bytes)])),
+              Text(
+                context.tr(
+                  'Logical file bytes in app storage, excluding the installed app and external saved copies. This is not available device space.',
+                ),
               ),
               for (final category in value.categories.entries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(category.key),
+                  title: Text(context.trComposed(category.key)),
                   subtitle: Text(size(category.value)),
                 ),
               Text(
-                'Unused temporary copies: ${value.candidates.length} (${size(value.reclaimableBytes)})',
+                context.tr('Unused temporary copies: {0} ({1})', [
+                  value.candidates.length,
+                  size(value.reclaimableBytes),
+                ]),
               ),
-              for (final warning in value.warnings) Text(warning),
+              for (final warning in value.warnings)
+                Text(context.trComposed(warning)),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: busy || value.candidates.isEmpty ? null : clean,
-                child: const Text('Clear unused temporary copies'),
+                child: Text(context.tr('Clear unused temporary copies')),
               ),
               for (final candidate in value.candidates)
                 ListTile(
-                  title: Text(candidate.label),
+                  title: Text(context.trComposed(candidate.label)),
                   subtitle: Text(size(candidate.bytes)),
                 ),
             ],
             const SizedBox(height: 12),
-            Text(status),
+            Text(context.trComposed(status)),
             if (busy) const LinearProgressIndicator(),
             TextButton(
               onPressed: busy
@@ -145,7 +159,7 @@ class _StoragePageState extends State<StoragePage> {
                       setState(() => busy = true);
                       refresh();
                     },
-              child: const Text('Refresh storage'),
+              child: Text(context.tr('Refresh storage')),
             ),
           ],
         ),

@@ -8,6 +8,7 @@ import '../../media/result_artifact.dart';
 import '../../shared/widgets/page_content.dart';
 import '../../shared/widgets/page_heading.dart';
 import 'media_inspector_controller.dart';
+import '../../l10n/app_strings.dart';
 
 class MediaInspectorPage extends StatefulWidget {
   const MediaInspectorPage({
@@ -62,7 +63,8 @@ class MediaInspectorView extends StatelessWidget {
     listenable: Listenable.merge([controller, controller.session]),
     builder: (context, _) => Scaffold(
       appBar: AppBar(
-        title: const Text('Media details').nativeUiId(NativeUiIds.detailsRoute),
+        title: Text(context.tr('Media details'))
+            .nativeUiId(NativeUiIds.detailsRoute),
         leading: !(ModalRoute.of(context)?.impliesAppBarDismissal ?? false)
             ? null
             : (ModalRoute.of(context)?.fullscreenDialog == true
@@ -75,12 +77,14 @@ class MediaInspectorView extends StatelessWidget {
       body: SafeArea(
         child: PageContent(
           children: [
-            const Text(
-              'Measured media properties. File names do not determine codecs.',
+            Text(
+              context.tr(
+                'Measured media properties. File names do not determine codecs.',
+              ),
             ),
             const SizedBox(height: 20),
             PageHeading(
-              'Output',
+              context.tr('Output'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (controller.output case final output?)
@@ -92,12 +96,12 @@ class MediaInspectorView extends StatelessWidget {
               Text(
                 controller.outputError ??
                     (controller.queueOrigin
-                        ? 'Checking result…'
-                        : 'Result unavailable'),
+                        ? context.tr('Checking result…')
+                        : context.tr('Result unavailable')),
               ),
             const SizedBox(height: 24),
             PageHeading(
-              'Original',
+              context.tr('Original'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (controller.original case final original?)
@@ -110,17 +114,24 @@ class MediaInspectorView extends StatelessWidget {
                 liveRegion: true,
                 child: Text(switch (controller.originalState) {
                   OriginalDetailsState.waiting ||
-                  OriginalDetailsState.checking =>
+                  OriginalDetailsState.checking => context.tr(
                     'Checking retained original…',
-                  OriginalDetailsState.busy => 'Original details are waiting. Finish the current action, then check again.',
-                  _ => 'Original unavailable. Its retained private copy is missing, expired, changed, or could not be verified.',
+                  ),
+                  OriginalDetailsState.busy => context.tr(
+                    'Original details are waiting. Finish the current action, then check again.',
+                  ),
+                  _ => context.tr(
+                    'Original unavailable. Its retained private copy is missing, expired, changed, or could not be verified.',
+                  ),
                 }),
               ),
             if (controller.loading)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: LinearProgressIndicator(
-                  semanticsLabel: 'Checking retained original metadata',
+                  semanticsLabel: context.tr(
+                    'Checking retained original metadata',
+                  ),
                 ),
               ),
             const SizedBox(height: 16),
@@ -128,11 +139,13 @@ class MediaInspectorView extends StatelessWidget {
               onPressed: controller.loading || controller.session.isBusy
                   ? null
                   : controller.load,
-              child: const Text('Check details again'),
+              child: Text(context.tr('Check details again')),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Only the retained private copy is inspected. Your original is unchanged.',
+            Text(
+              context.tr(
+                'Only the retained private copy is inspected. Your original is unchanged.',
+              ),
             ),
           ],
         ),
@@ -169,43 +182,50 @@ class MediaMetadataDetails extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _row('Container', _known(media.format)),
+      _row(context.tr('Container'), _known(media.format)),
       _row(
-        'Duration',
+        context.tr('Duration'),
         media.duration.inMicroseconds > 0
-            ? '${(media.duration.inMicroseconds / 1000000).toStringAsFixed(3)} s'
-            : 'Unknown',
+            ? '${context.numbers.fixed(media.duration.inMicroseconds / 1000000, 3)} s'
+            : context.tr('Unknown'),
       ),
-      _row('Size', '$bytes bytes'),
-      if (media.streams.where((s) => s.isVideo).isEmpty) _row('Video', 'None'),
+      _row(context.tr('Size'), context.tr('{0} bytes', [bytes])),
+      if (media.streams.where((s) => s.isVideo).isEmpty)
+        _row(context.tr('Video'), context.tr('None')),
       for (final (index, stream)
           in media.streams.where((s) => s.isVideo).indexed) ...[
-        _row('Video ${index + 1} codec', _known(stream.codec)),
+        _row(context.tr('Video {0} codec', [index + 1]), _known(stream.codec)),
         _row(
-          'Video ${index + 1} dimensions',
+          context.tr('Video {0} dimensions', [index + 1]),
           stream.width == null ||
                   stream.height == null ||
                   stream.width! <= 0 ||
                   stream.height! <= 0
-              ? 'Unknown'
-              : '${stream.width} × ${stream.height} pixels (encoded)',
+              ? context.tr('Unknown')
+              : context.tr('{0} × {1} pixels (encoded)', [
+                  stream.width,
+                  stream.height,
+                ]),
         ),
-        _row('Video ${index + 1} rotation', '${stream.rotation}°'),
         _row(
-          'Video ${index + 1} frame rate',
+          context.tr('Video {0} rotation', [index + 1]),
+          '${stream.rotation}°',
+        ),
+        _row(
+          context.tr('Video {0} frame rate', [index + 1]),
           _positive(stream.frameRate, 'fps'),
         ),
       ],
-      if (!media.hasAudio) _row('Audio', 'None'),
+      if (!media.hasAudio) _row(context.tr('Audio'), context.tr('None')),
       for (final (index, stream)
           in media.streams.where((s) => s.type == 'audio').indexed) ...[
-        _row('Audio ${index + 1} codec', _known(stream.codec)),
+        _row(context.tr('Audio {0} codec', [index + 1]), _known(stream.codec)),
         _row(
-          'Audio ${index + 1} sample rate',
+          context.tr('Audio {0} sample rate', [index + 1]),
           _positive(stream.sampleRate, 'Hz'),
         ),
         _row(
-          'Audio ${index + 1} channels',
+          context.tr('Audio {0} channels', [index + 1]),
           _positive(stream.channels, 'channels'),
         ),
       ],

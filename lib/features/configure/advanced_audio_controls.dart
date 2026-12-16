@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../media/media_engine.dart';
+import '../../l10n/app_strings.dart';
 
 Future<AudioSettings?> showAdvancedAudioSettings(
   BuildContext context, {
@@ -88,26 +89,28 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('Advanced audio'),
+    title: Text(context.tr('Advanced audio')),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_wav)
-          const Text(
-            'WAV uses 16-bit PCM without lossy compression. Files can be much larger than MP3 or M4A.',
+          Text(
+            context.tr(
+              'WAV uses 16-bit PCM without lossy compression. Files can be much larger than MP3 or M4A.',
+            ),
           ),
         if (!_wav) ...[
           DropdownButtonFormField<int>(
             isExpanded: true,
             key: ValueKey('audio-bitrate-$_sampleRate-$_channels'),
             initialValue: _bitrate,
-            decoration: const InputDecoration(labelText: 'Audio bitrate'),
+            decoration: InputDecoration(labelText: context.tr('Audio bitrate')),
             items: [
               for (final bitrate in _bitrates)
                 DropdownMenuItem(
                   value: bitrate,
-                  child: Text('${bitrate ~/ 1000} kb/s'),
+                  child: Text(context.tr('{0} kb/s', [bitrate ~/ 1000])),
                 ),
             ],
             onChanged: (value) {
@@ -118,8 +121,8 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
         ],
         Text(
           _wav
-              ? 'Automatic uses 48 kHz stereo.'
-              : 'Automatic follows the source where supported.',
+              ? context.tr('Automatic uses 48 kHz stereo.')
+              : context.tr('Automatic follows the source where supported.'),
         ),
         const SizedBox(height: 12),
         KeyedSubtree(
@@ -128,13 +131,17 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
             isExpanded: true,
             key: ValueKey(_rateRevision),
             initialValue: _sampleRate,
-            decoration: const InputDecoration(labelText: 'Sample rate'),
+            decoration: InputDecoration(labelText: context.tr('Sample rate')),
             items: [
-              DropdownMenuItem(value: 0, child: Text('Automatic')),
+              DropdownMenuItem(value: 0, child: Text(context.tr('Automatic'))),
               for (final rate in [16000, 22050, 24000, 32000, 44100, 48000])
                 DropdownMenuItem(
                   value: rate,
-                  child: Text('${rate / 1000} kHz'),
+                  child: Text(
+                    context.tr('{0} kHz', [
+                      context.numbers.decimal('${rate / 1000}'),
+                    ]),
+                  ),
                 ),
             ],
             onChanged: (value) {
@@ -152,11 +159,11 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
           isExpanded: true,
           key: const ValueKey('audio-channels'),
           initialValue: _channels,
-          decoration: const InputDecoration(labelText: 'Channels'),
+          decoration: InputDecoration(labelText: context.tr('Channels')),
           items: [
-            DropdownMenuItem(value: 0, child: Text('Automatic')),
-            const DropdownMenuItem(value: 1, child: Text('Mono')),
-            const DropdownMenuItem(value: 2, child: Text('Stereo')),
+            DropdownMenuItem(value: 0, child: Text(context.tr('Automatic'))),
+            DropdownMenuItem(value: 1, child: Text(context.tr('Mono'))),
+            DropdownMenuItem(value: 2, child: Text(context.tr('Stereo'))),
           ],
           onChanged: (value) {
             if (value != null) {
@@ -171,7 +178,10 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
         if (_notice != null)
           Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Semantics(liveRegion: true, child: Text(_notice!)),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(context.trComposed(_notice!)),
+            ),
           ),
       ],
     ),
@@ -198,7 +208,7 @@ class _AdvancedAudioDialogState extends State<_AdvancedAudioDialog> {
             );
           }
         },
-        child: const Text('Apply audio settings'),
+        child: Text(context.tr('Apply audio settings')),
       ),
     ],
   );

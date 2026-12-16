@@ -261,8 +261,10 @@ class Phase2CurrentMultipleShareReviewUiTest {
         library(); capture("initial-loaded-library")
         // Do not change layout or generate thumbnails. Initial controls must
         // prove the already selected List mode, before they scroll offscreen.
-        val list = labels("List view"); assertEquals(1, list.size); assertTrue(list.single().isSelected)
-        val grid = labels("Grid view"); assertEquals(1, grid.size); assertFalse(grid.single().isSelected)
+        // The single layout toggle is labeled with the layout it switches to, so the
+        // active List layout shows exactly one "Grid view" button and no "List view".
+        assertEquals(0, labels("List view").size)
+        assertEquals(1, labels("Grid view").size)
         noAdmission()
     }
     @After fun retain() {

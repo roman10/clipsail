@@ -40,12 +40,16 @@ void main() {
         home: Scaffold(
           body: MediaQuery(
             data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-            child: SizedBox(
-              width: 382,
-              child: CompressionChoices(
-                value: CompressionPreset.balanced,
-                estimates: estimates,
-                onChanged: enabled ? (value) => selected = value : null,
+            // Setup pages scroll; at 200% the rows (with the Recommended
+            // badge wrapping under its title) exceed one 600px screen.
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: 382,
+                child: CompressionChoices(
+                  value: CompressionPreset.balanced,
+                  estimates: estimates,
+                  onChanged: enabled ? (value) => selected = value : null,
+                ),
               ),
             ),
           ),
@@ -59,7 +63,7 @@ void main() {
         expect(
           find.descendant(
             of: segment,
-            matching: find.text('≈ ${mediaSize(estimates[preset]!)}'),
+            matching: find.text('From ${mediaSize(estimates[preset]!)}'),
           ),
           findsOneWidget,
         );

@@ -68,18 +68,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Reviewed-output.mp3'), findsOneWidget);
         expect(find.text('No matching items'), findsNothing);
-        await tester.ensureVisible(find.text('Select results'));
-        await tester.tap(find.text('Select results'));
-        await waitForShell(
-          tester,
-          () =>
-              !fixture.session.isBusy &&
-              find.byType(CheckboxListTile).evaluate().isNotEmpty,
-        );
-        expect(find.byType(BatchResultsPage), findsOneWidget);
+        await tester.tap(find.byTooltip('Select results'));
+        await tester.pumpAndSettle();
+        // Selection stays in the Library list: the searched row is selectable.
+        expect(find.byType(BatchResultsPage), findsNothing);
+        expect(find.text('0 selected'), findsOneWidget);
+        await tester.tap(find.text('Reviewed-output.mp3'));
+        await tester.pumpAndSettle();
+        expect(find.text('1 selected'), findsOneWidget);
         expect(
-          find.widgetWithText(CheckboxListTile, 'Reviewed-output.mp3'),
-          findsOneWidget,
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('library-selection-save')),
+              )
+              .onPressed,
+          isNotNull,
         );
         expect(fixture.platform.chooseCount, 0);
         expect(fixture.session.currentJob!.state, JobState.completed);
@@ -127,8 +130,8 @@ void main() {
           QueueMemberState.waiting,
         );
         expect(fixture.engine.videoCount, 0);
-        await tester.ensureVisible(find.text('Start queue'));
-        await tester.tap(find.text('Start queue'));
+        await tester.ensureVisible(find.text('Start 1 file'));
+        await tester.tap(find.text('Start 1 file'));
         await waitForShell(
           tester,
           () =>

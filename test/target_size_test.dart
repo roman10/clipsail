@@ -1,7 +1,10 @@
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:video_converter/l10n/app_strings.dart';
 import 'package:video_converter/features/configure/target_size.dart';
 import 'package:video_converter/jobs/job_controller.dart';
 import 'package:video_converter/jobs/job_record.dart';
@@ -16,6 +19,92 @@ import 'result_export_test.dart' show FakeResultPlatform;
 import 'video_plan_test.dart' show FakeRuntime, videoInfo;
 
 void main() {
+  test('either decimal separator gives the same bytes', () {
+    expect(TargetSize.parse('5.2'), 5200000);
+    expect(TargetSize.parse('5,2'), 5200000);
+    expect(TargetSize.parse('0,5'), 500000);
+    expect(TargetSize.parse(',5'), 500000);
+    expect(TargetSize.parse('.5'), 500000);
+    expect(TargetSize.parse('5,'), 5000000);
+    expect(TargetSize.parse('0,000001'), 1);
+    expect(TargetSize.parse('9007199254,740991'), 9007199254740991);
+    // One separator with three digits is a decimal, never a thousands group.
+    expect(TargetSize.parse('1,234'), 1234000);
+    for (final raw in [
+      '1,234.5',
+      '1.234,5',
+      '1.2.3',
+      '1,2,3',
+      '1,,2',
+      ',',
+      '0,0000001',
+      '5 ,2',
+      '5,2e1',
+    ]) {
+      expect(
+        () => TargetSize.parse(raw),
+        throwsA(isA<TargetSizeInputFailure>()),
+        reason: raw,
+      );
+    }
+    try {
+      TargetSize.parse('1,234.5');
+    } on TargetSizeInputFailure catch (failure) {
+      expect(failure.message, isNot(contains('decimal point')));
+    }
+  });
+
+  testWidgets('German entry "5,2" is 5.2 MB and shows back with a comma', (
+    tester,
+  ) async {
+    const locale = Locale('de');
+    await tester.runAsync(() => AppStrings.delegate.load(locale));
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    int? bytes;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: locale,
+        supportedLocales: const [locale],
+        localizationsDelegates: const [
+          AppStrings.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Column(
+              children: [
+                TextField(
+                  key: const ValueKey('size'),
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onSubmitted: (text) => bytes = TargetSize.parse(text),
+                ),
+                Text(
+                  TargetSize.field(5200000, context.numbers),
+                  key: const ValueKey('shown'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byKey(const ValueKey('size')), '5,2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(bytes, 5200000);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('shown'))).data,
+      '5,2',
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('size'))).keyboardType,
+      const TextInputType.numberWithOptions(decimal: true),
+    );
+  });
+
   test(
     'decimal MB entry and display preserve exact caps without rounding upward',
     () {
@@ -32,7 +121,6 @@ void main() {
         'NaN',
         'Infinity',
         '1e3',
-        '2,5',
         '0.0000001',
         '9007199254.740992',
       ]) {

@@ -6,6 +6,7 @@ import 'package:video_converter/app/app_theme.dart';
 import 'package:video_converter/features/settings/settings_page.dart';
 import 'package:video_converter/platform/processing_notification_controls.dart';
 import 'package:video_converter/platform/processing_notifications.dart';
+import 'package:video_converter/shared/widgets/settings_row.dart';
 
 import '../processing_notifications_test.dart' show NotificationFake;
 
@@ -33,12 +34,14 @@ void main() {
     for (final label in [
       'ClipSail Pro',
       'App storage',
-      'Help and support',
+      'Help topics',
       'Create support report',
       'Privacy',
     ]) {
-      await tester.ensureVisible(find.text(label));
-      await tester.tap(find.text(label));
+      final row = find.widgetWithText(SettingsRow, label);
+      await tester.scrollUntilVisible(row, 160);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
     }
     expect(opened, ['pro', 'storage', 'help', 'report', 'privacy']);
     expect(find.text('Simple by design'), findsNothing);

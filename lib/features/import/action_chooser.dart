@@ -8,12 +8,13 @@ import '../../app/feature_policy.dart';
 import '../../media/media_engine.dart';
 import '../../shared/media_labels.dart';
 import '../../shared/widgets/page_heading.dart';
+import '../../shared/widgets/pro_chip.dart';
 import '../configure/audio_conversion_plan.dart';
-import '../configure/choice_list.dart';
 import '../configure/conversion_plan.dart';
 import '../configure/preset_entry.dart';
 import '../batch/batch_plan.dart';
 import '../commerce/pro_entry.dart';
+import '../../l10n/app_strings.dart';
 
 /// "What do you want to make?" for a verified file picked before any task.
 /// One row per outcome, in the order of [ConversionTask]. A row that cannot
@@ -54,9 +55,13 @@ class _ActionChooserState extends State<ActionChooser> {
 
   String? _unavailable(ConversionTask task) => switch (task) {
     ConversionTask.compress || ConversionTask.video =>
-      widget.source.media.video == null ? 'Needs a video file' : null,
+      widget.source.media.video == null
+          ? context.tr('Needs a video file')
+          : null,
     ConversionTask.audio =>
-      widget.source.media.hasAudio ? null : 'This file has no sound',
+      widget.source.media.hasAudio
+          ? null
+          : context.tr('This file has no sound'),
   };
 
   List<BatchPlan> _batchPlans(ConversionTask task, EngineInfo capabilities) => [
@@ -74,11 +79,14 @@ class _ActionChooserState extends State<ActionChooser> {
   String? _taskUnavailable(ConversionTask task, EngineInfo? capabilities) {
     if (widget.batchSources.length < 2) return _unavailable(task);
     if (capabilities == null) {
-      return 'File compatibility could not be checked yet';
+      return context.tr('File compatibility could not be checked yet');
     }
     return _batchPlans(task, capabilities).any((plan) => plan.isReady)
         ? null
-        : '0 ready · ${widget.batchSources.length} blocked. No selected files can use this task';
+        : context.tr(
+            '0 ready · {0} blocked. No selected files can use this task',
+            [widget.batchSources.length],
+          );
   }
 
   /// The estimate of the plan the setup page opens with, or null.
@@ -165,21 +173,35 @@ class _ActionChooserState extends State<ActionChooser> {
 
   String _taskDescription(ConversionTask task, EngineInfo? capabilities) {
     if (widget.batchSources.length < 2 || capabilities == null) {
-      return task.description;
+      return context.tr(task.description);
     }
     final plans = _batchPlans(task, capabilities);
     final ready = plans.where((plan) => plan.isReady).toList();
-    final counts =
-        '${ready.length} ready · ${plans.length - ready.length} blocked';
+    final counts = context.tr('{0} ready · {1} blocked', [
+      ready.length,
+      plans.length - ready.length,
+    ]);
     if (ready.isEmpty) return counts;
     final bytes = ready.fold<int>(0, (sum, plan) => sum + plan.estimatedBytes);
-    return '$counts · ≈ ${mediaSize(bytes)} for ready files';
+    return ready.any((plan) => plan.estimatedMaxBytes > plan.estimatedBytes)
+        ? context.tr('{0} · from {1} for ready files', [
+            counts,
+            mediaSize(bytes, context.numbers),
+          ])
+        : context.tr('{0} · ≈ {1} for ready files', [
+            counts,
+            mediaSize(bytes, context.numbers),
+          ]);
   }
 
   String? _detail(ConversionTask task, EngineInfo? capabilities) {
     if (capabilities == null || _unavailable(task) != null) return null;
     final bytes = _estimate(task, capabilities);
-    return bytes == null ? null : '≈ ${mediaSize(bytes)}';
+    if (bytes == null) return null;
+    // Video size follows the content, so the row shows only a lower bound.
+    return task == ConversionTask.audio
+        ? '≈ ${mediaSize(bytes, context.numbers)}'
+        : context.tr('From {0}', [mediaSize(bytes, context.numbers)]);
   }
 
   @override
@@ -187,76 +209,250 @@ class _ActionChooserState extends State<ActionChooser> {
     future: _capabilities,
     builder: (context, snapshot) {
       final capabilities = snapshot.data;
+      final locked = !widget.enabled || widget.session.isBusy;
+      final tasks = ConversionTask.values;
+      final primary = tasks.cast<ConversionTask?>().firstWhere(
+        (task) => _taskUnavailable(task!, capabilities) == null,
+        orElse: () => null,
+      );
+      final presets = widget.session.features.allows(AppFeature.savedPresets);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeading(
-            widget.heading,
+            context.tr(widget.heading),
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 16),
-          ChoiceList<ConversionTask>(
-            style: ChoiceStyle.action,
-            onChanged: !widget.enabled || widget.session.isBusy
-                ? null
-                : widget.onChoose,
-            items: [
-              for (final task in ConversionTask.values)
-                ChoiceItem(
-                  value: task,
-                  title: task.label,
+          _ActionGroup(
+            rows: [
+              for (final task in tasks)
+                _ActionRow(
+                  key: ValueKey<ConversionTask>(task),
+                  title: context.tr(task.label),
                   description: _taskDescription(task, capabilities),
                   icon: task.icon,
                   unavailable: _taskUnavailable(task, capabilities),
                   detail: widget.batchSources.length > 1
                       ? null
                       : _detail(task, capabilities),
+                  emphasised: task == primary,
+                  onTap: locked ? null : () => widget.onChoose(task),
                 ),
             ],
           ),
-          ChoiceList<String>(
-            style: ChoiceStyle.action,
-            onChanged: !widget.enabled || widget.session.isBusy
-                ? null
-                : (_) => _reviewVideoEdits(),
-            items: [
-              ChoiceItem(
-                value: 'review-video-edits',
-                title: 'Trim, rotate or mute',
-                description: 'Review edits, then convert to MP4 with standard quality settings.',
+          const SizedBox(height: 20),
+          Text(
+            context.tr('More'),
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ActionGroup(
+            rows: [
+              _ActionRow(
+                key: const ValueKey<String>('review-video-edits'),
+                title: context.tr('Trim, rotate or mute'),
+                description: context.tr(
+                  'Review edits, then convert to MP4 with standard quality settings.',
+                ),
                 icon: Icons.content_cut,
                 unavailable: _unavailable(ConversionTask.video),
+                onTap: locked ? null : _reviewVideoEdits,
               ),
+              if (presets || widget.session.commerce != null)
+                _ActionRow(
+                  key: const ValueKey<String>('review-saved-preset'),
+                  title: context.tr('Use a saved preset'),
+                  description: presets
+                      ? context.tr(
+                          'Review saved settings for this file. Start only when ready.',
+                        )
+                      : context.tr(
+                          'Review Pro plans to save and reuse settings for this file.',
+                        ),
+                  icon: presets ? Icons.bookmark_outline : Icons.lock_outline,
+                  pro: !presets,
+                  onTap: _presetEntryOpen || locked ? null : _reviewSavedPreset,
+                ),
             ],
           ),
-          if (widget.session.features.allows(AppFeature.savedPresets) ||
-              widget.session.commerce != null)
-            ChoiceList<String>(
-              style: ChoiceStyle.action,
-              onChanged:
-                  _presetEntryOpen || !widget.enabled || widget.session.isBusy
-                  ? null
-                  : (_) => _reviewSavedPreset(),
-              items: [
-                ChoiceItem(
-                  value: 'review-saved-preset',
-                  title: widget.session.features.allows(AppFeature.savedPresets)
-                      ? 'Use a saved preset'
-                      : 'Use a saved preset · Pro',
-                  description:
-                      widget.session.features.allows(AppFeature.savedPresets)
-                      ? 'Review saved settings for this file. Start only when ready.'
-                      : 'Review Pro plans to save and reuse settings for this file.',
-                  icon: widget.session.features.allows(AppFeature.savedPresets)
-                      ? Icons.bookmark_outline
-                      : Icons.lock_outline,
-                ),
-              ],
-            ),
           if (_presetError case final error?)
-            Semantics(liveRegion: true, child: Text(error)),
+            Semantics(liveRegion: true, child: Text(context.tr(error))),
         ],
       );
     },
   );
+}
+
+/// One rounded container holding several rows separated by hairlines.
+class _ActionGroup extends StatelessWidget {
+  const _ActionGroup({required this.rows});
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    super.key,
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.onTap,
+    this.detail,
+    this.unavailable,
+    this.emphasised = false,
+    this.pro = false,
+  });
+  final String title, description;
+  final String? detail, unavailable;
+  final IconData icon;
+  final bool emphasised, pro;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final enabled = onTap != null && unavailable == null;
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final muted = scheme.onSurfaceVariant;
+    final detailText = detail == null
+        ? null
+        : Text(
+            detail!,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: emphasised ? scheme.primary : scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          );
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        child: LayoutBuilder(
+          builder: (context, constraints) => _build(
+            context,
+            // On a 360 dp phone the row is about 312 px wide: a trailing
+            // estimate would wrap the title, so it moves under the
+            // description instead.
+            stacked: largeText || constraints.maxWidth < 340,
+            enabled: enabled,
+            muted: muted,
+            detailText: detailText,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _build(
+    BuildContext context, {
+    required bool stacked,
+    required bool enabled,
+    required Color muted,
+    required Widget? detailText,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 64),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 12),
+          child: Row(
+            children: [
+              ExcludeSemantics(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: !enabled
+                        ? scheme.surfaceContainerHighest
+                        : emphasised
+                        ? scheme.primary
+                        : scheme.secondaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Icon(
+                      icon,
+                      color: !enabled
+                          ? muted
+                          : emphasised
+                          ? scheme.onPrimary
+                          : scheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: enabled ? scheme.onSurface : muted,
+                              fontWeight: emphasised
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (pro) ...[const SizedBox(width: 8), const ProChip()],
+                        if (!stacked && detailText != null) ...[
+                          const SizedBox(width: 8),
+                          detailText,
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      unavailable ?? description,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                    if (stacked && detailText != null) detailText,
+                  ],
+                ),
+              ),
+              if (enabled) ...[
+                const SizedBox(width: 4),
+                ExcludeSemantics(
+                  child: Icon(Icons.chevron_right, color: muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

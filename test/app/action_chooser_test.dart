@@ -9,9 +9,11 @@ import 'package:video_converter/app/conversion_task.dart';
 import 'package:video_converter/features/configure/audio_configure_page.dart';
 import 'package:video_converter/features/configure/configure_page.dart';
 import 'package:video_converter/features/configure/choice_list.dart';
+import 'package:video_converter/features/configure/source_summary_card.dart';
 import 'package:video_converter/features/configure/conversion_plan.dart';
 import 'package:video_converter/features/import/action_chooser.dart';
 import 'package:video_converter/features/configure/setup_bar.dart';
+import 'package:video_converter/features/configure/setup_section.dart';
 import 'package:video_converter/features/import/source_page.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/jobs/compression_preset.dart';
@@ -41,6 +43,9 @@ const _silentVideo = MediaInfo(
     ),
   ],
 );
+
+/// A row estimate: video rows show a lower bound ("From 1.7 MB"), audio "≈".
+final _estimateText = RegExp(r'^(≈|From) ');
 
 void main() {
   late SessionFixture f;
@@ -77,13 +82,10 @@ void main() {
         await verify(tester);
         await tester.pumpWidget(mediaFirst());
         await tester.pumpAndSettle();
-        expect(find.text('Add media'), findsOneWidget);
-        expect(find.text('Beach_day.mov'), findsOneWidget);
-        expect(find.textContaining('01:42 · Video · 1080p'), findsOneWidget);
-        expect(
-          find.text('Imported copy verified. Your original stays unchanged.'),
-          findsOneWidget,
-        );
+        expect(find.text('Choose an action'), findsOneWidget);
+        expect(find.text(breakableName('Beach_day.mov')), findsOneWidget);
+        expect(find.textContaining('1:42 · Video · 1080p'), findsOneWidget);
+        expect(find.text('Original untouched'), findsOneWidget);
         expect(find.text('What do you want to make?'), findsOneWidget);
         var previous = -1.0;
         for (final task in ConversionTask.values) {
@@ -103,7 +105,7 @@ void main() {
           expect(
             find.descendant(
               of: option(task),
-              matching: find.textContaining('≈ '),
+              matching: find.textContaining(_estimateText),
             ),
             findsOneWidget,
           );
@@ -127,9 +129,14 @@ void main() {
         ]) {
           expect(find.text(hidden), findsNothing);
         }
-        // The user can still replace the file.
-        await tester.scrollUntilVisible(find.text('Files'), 200);
+        // The repeated picker stack is gone; Replace offers the pickers.
+        expect(find.text('Choose a different file'), findsNothing);
+        expect(find.text('Photos & videos'), findsNothing);
+        expect(find.text('Files'), findsNothing);
+        await tester.tap(find.text('Replace'));
+        await tester.pumpAndSettle();
         expect(find.text('Photos & videos'), findsOneWidget);
+        expect(find.text('Files'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
@@ -151,7 +158,7 @@ void main() {
       final page = tester.widget<ConfigurePage>(find.byType(ConfigurePage));
       expect(page.compression, isFalse);
       expect(find.text('Quality'), findsNothing);
-      expect(find.text('Ready to convert.'), findsOneWidget);
+      expect(find.byType(OutputSummaryRow), findsOneWidget);
       expect(
         find.widgetWithText(FilledButton, 'Convert to MP4'),
         findsOneWidget,
@@ -200,6 +207,7 @@ void main() {
         await tester.pumpAndSettle();
         final edit = find.byKey(const ValueKey('review-video-edits'));
         await tester.ensureVisible(edit);
+        await tester.pump();
         await tester.tap(edit);
         await tester.pumpAndSettle();
         await settleMediaSetup(tester, f.session);
@@ -242,18 +250,23 @@ void main() {
         await tester.pumpWidget(mediaFirst());
         await tester.pumpAndSettle();
         final shortcut = tester
-            .widget<ChoiceList<String>>(find.byType(ChoiceList<String>))
-            .onChanged!;
+            .widget<InkWell>(
+              find.descendant(
+                of: find.byKey(const ValueKey<String>('review-video-edits')),
+                matching: find.byType(InkWell),
+              ),
+            )
+            .onTap!;
         final release = Completer<void>();
         final owner = f.session.withAppTools(() => release.future);
-        shortcut('review-video-edits');
+        shortcut();
         await tester.pump();
         expect(find.byType(ConfigurePage), findsNothing);
         release.complete();
         await owner;
         // Replace the session source without building the old chooser's frame.
         await tester.runAsync(() => f.session.acquire(InputKind.files));
-        shortcut('review-video-edits');
+        shortcut();
         await tester.pump();
         expect(find.byType(ConfigurePage), findsNothing);
         expect(f.session.jobs.records, isEmpty);
@@ -268,6 +281,7 @@ void main() {
         await tester.pumpWidget(mediaFirst());
         await tester.pumpAndSettle();
         await tester.ensureVisible(option(task));
+        await tester.pump();
         await tester.tap(option(task));
         await tester.pumpAndSettle();
         switch (task) {
@@ -407,15 +421,16 @@ void main() {
       await verify(tester);
       await tester.pumpWidget(mediaFirst());
       await tester.pumpAndSettle();
-      expect(find.textContaining('≈ '), findsNWidgets(2));
+      expect(find.textContaining(_estimateText), findsNWidgets(2));
       expect(
         find.descendant(
           of: option(ConversionTask.audio),
-          matching: find.textContaining('≈ '),
+          matching: find.textContaining(_estimateText),
         ),
         findsNothing,
       );
       await tester.ensureVisible(option(ConversionTask.audio));
+      await tester.pump();
       await tester.tap(option(ConversionTask.audio));
       await tester.pumpAndSettle();
       expect(find.byType(AudioConfigurePage), findsOneWidget);
@@ -441,11 +456,51 @@ void main() {
       expect(option(ConversionTask.video), findsNothing);
       expect(find.text('Cancel import'), findsOneWidget);
       await tester.ensureVisible(find.text('Cancel import'));
+      await tester.pump();
       await tester.tap(find.text('Cancel import'));
       await tester.pumpAndSettle();
-      expect(option(ConversionTask.video), findsOneWidget);
+      // The larger file card can push the chooser below this short viewport.
+      expect(
+        find.byKey(ValueKey(ConversionTask.video), skipOffstage: false),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'the cloud download note shows only while waiting on a provider',
+      (tester) async {
+        final pending = Completer<bool>();
+        void Function(InputProgress)? report;
+        f.input.onAcquire = (_, _, onProgress) {
+          report = onProgress;
+          return pending.future;
+        };
+        f.input.onCancel = () => pending.complete(false);
+        const note =
+            'A file from iCloud Drive or Google Drive may need to download first. This is separate from conversion.';
+        await tester.pumpWidget(mediaFirst());
+        await tester.pumpAndSettle();
+        expect(find.textContaining('iCloud Drive'), findsNothing);
+        unawaited(f.session.acquire(InputKind.files));
+        await tester.pump();
+        report!(const InputProgress(InputPhase.choosing, 0, null));
+        await tester.pump();
+        expect(find.text('Cancel import'), findsOneWidget);
+        expect(find.text(note), findsNothing);
+        report!(const InputProgress(InputPhase.waiting, 0, null));
+        await tester.pump();
+        expect(find.text(note), findsOneWidget);
+        report!(const InputProgress(InputPhase.copying, 10, 100));
+        await tester.pump();
+        expect(find.text(note), findsNothing);
+        expect(find.textContaining('copied of'), findsOneWidget);
+        await tester.tap(find.text('Cancel import'));
+        await tester.pumpAndSettle();
+        expect(find.text(note), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets('options are disabled while another tool owns the session', (
       tester,
@@ -469,6 +524,7 @@ void main() {
             Tristate.isFalse,
           );
           await tester.ensureVisible(option(task));
+          await tester.pump();
           await tester.tap(option(task));
           await tester.pump();
         }
@@ -516,11 +572,11 @@ void main() {
       expect(find.textContaining('Import canceled.'), findsOneWidget);
       expect(find.text('Add media'), findsOneWidget);
       for (final label in ['Photos & videos', 'Files']) {
-        final buttons = find.ancestor(
+        final tile = find.ancestor(
           of: find.text(label),
-          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+          matching: find.byType(InkWell),
         );
-        expect(tester.widget<ButtonStyleButton>(buttons).enabled, isTrue);
+        expect(tester.widget<InkWell>(tile.first).onTap, isNotNull);
       }
       // The user can pick again by hand.
       f.input.onAcquire = (_, kind, _) async {
@@ -658,12 +714,9 @@ void main() {
         app(TargetPlatform.iOS, SourcePage(loadSession: () async => f.session)),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(CupertinoListSection), findsNWidgets(2));
-      expect(find.byType(CupertinoListTile), findsNWidgets(4));
-      for (final tile in tester.widgetList<CupertinoListTile>(
-        find.byType(CupertinoListTile),
-      )) {
-        expect(tester.getSize(find.byWidget(tile)).height, greaterThan(44));
+      // Actions share one grouped container on every platform.
+      for (final task in ConversionTask.values) {
+        expect(tester.getSize(option(task)).height, greaterThan(44));
       }
       await tester.tap(option(ConversionTask.compress));
       await tester.pumpAndSettle();
@@ -675,7 +728,7 @@ void main() {
         ),
       );
       // Sheets retain the import route underneath. Assert exactly the current
-      // Setup rows, independently of the four retained chooser rows.
+      // Setup rows, independently of the retained chooser rows.
       final setup = find.byType(ConfigurePage);
       expect(setup, findsOneWidget);
       final qualities = find.descendant(
@@ -686,13 +739,6 @@ void main() {
       expect(
         tester.widget<ChoiceList<CompressionPreset>>(qualities).items,
         hasLength(3),
-      );
-      expect(
-        find.descendant(
-          of: find.byType(SourcePage),
-          matching: find.byType(CupertinoListTile),
-        ),
-        findsNWidgets(4),
       );
       CompressionPreset? selected() =>
           tester.widget<ChoiceList<CompressionPreset>>(qualities).selected;
@@ -714,7 +760,10 @@ void main() {
       expect(selected(), CompressionPreset.smaller);
       // Each level shows its own estimate beside the description.
       expect(
-        find.descendant(of: setup, matching: find.textContaining('≈ ')),
+        find.descendant(
+          of: qualities,
+          matching: find.textContaining(_estimateText),
+        ),
         findsNWidgets(3),
       );
       expect(tester.takeException(), isNull);
@@ -760,7 +809,13 @@ void main() {
         radio(CompressionPreset.balanced, Icons.radio_button_unchecked),
         findsOneWidget,
       );
-      expect(find.textContaining('≈ '), findsNWidgets(3));
+      expect(
+        find.descendant(
+          of: find.byType(ChoiceList<CompressionPreset>),
+          matching: find.textContaining(_estimateText),
+        ),
+        findsNWidgets(3),
+      );
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -905,7 +960,7 @@ void main() {
               );
               await audit(
                 'Task-first import with a verified file',
-                expected: ['Beach_day.mov', 'Continue'],
+                expected: [breakableName('Beach_day.mov'), 'Continue'],
               );
               await mount(SourcePage(loadSession: () async => f.session));
               await audit(
@@ -914,7 +969,6 @@ void main() {
                   'What do you want to make?',
                   for (final task in ConversionTask.values) task.label,
                   'Trim, rotate or mute',
-                  'Choose a different file',
                 ],
               );
               await mount(
@@ -949,7 +1003,7 @@ void main() {
               );
               await audit(
                 'Extract audio setup',
-                expected: ['Format', 'MP3 · widely supported', 'Extract audio'],
+                expected: ['Format', 'MP3', 'Extract audio'],
               );
               await verify(tester, _audioOnly);
               await mount(SourcePage(loadSession: () async => f.session));

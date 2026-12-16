@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import 'native_ui_ids.dart';
 
 const _maximumExactInteger = 9007199254740991;
@@ -56,7 +57,9 @@ class SeekSliderPlatformBinding {
     }).ignore();
   }
 
-  Future<void> _handle(MethodCall call) async {
+  /// Whether the event was taken. The native side offers a release again when
+  /// a newer revision was already on its way.
+  Future<bool> _handle(MethodCall call) async {
     final value = call.arguments;
     if (_disposed ||
         !_enabled ||
@@ -67,11 +70,12 @@ class SeekSliderPlatformBinding {
         value['revision'] is! int ||
         value['revision'] != _revision ||
         value['positionUs'] is! int) {
-      return;
+      return false;
     }
     final position = value['positionUs'] as int;
-    if (position < 0 || position > _durationUs) return;
+    if (position < 0 || position > _durationUs) return false;
     onChanged(position);
+    return true;
   }
 
   void dispose() {
@@ -190,8 +194,9 @@ class _SeekSliderState extends State<SeekSlider> {
     return Slider(
       value: _positionUs.toDouble(),
       max: _durationUs.toDouble(),
-      semanticFormatterCallback: (value) =>
-          '${(value / 1000000).toStringAsFixed(1)} seconds in range',
+      semanticFormatterCallback: (value) => context.tr('{0} seconds in range', [
+        context.numbers.fixed(value / 1000000, 1),
+      ]),
       onChanged: widget.onChanged == null
           ? null
           : (value) => widget.onChanged!(Duration(microseconds: value.round())),

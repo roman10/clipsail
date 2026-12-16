@@ -89,6 +89,7 @@ void main() {
     bool failed = false,
     VoidCallback? onReload,
     ValueChanged<String?>? onOpen,
+    VoidCallback? onShowLibrary,
   }) => tester.pumpWidget(
     MaterialApp(
       home: QueuePage(
@@ -96,6 +97,7 @@ void main() {
         failed: failed,
         onReload: onReload ?? () {},
         onOpen: onOpen ?? (_) {},
+        onShowLibrary: onShowLibrary,
       ),
     ),
   );
@@ -136,16 +138,28 @@ void main() {
     testWidgets('an empty queue says so and offers no actions', (tester) async {
       addTearDown(() => disposeWidgetSession(tester, fixture));
       await mountQueue(tester, session: fixture.session);
-      expect(find.text('Nothing in the queue'), findsOneWidget);
+      expect(find.text('Nothing converting'), findsOneWidget);
       expect(
-        find.text('Files you convert show here while they run.'),
+        find.text(
+          'Choose one file or a batch of up to 20. They line up here and run one at a time.',
+        ),
         findsOneWidget,
       );
+      // Without a Library callback there is nothing to link to.
+      expect(find.text('Choose files'), findsNothing);
       expect(find.text('Now'), findsNothing);
       expect(find.text('Needs attention'), findsNothing);
-      expect(find.text('Done'), findsNothing);
+      expect(find.text('Recent'), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
+      var shown = 0;
+      await mountQueue(
+        tester,
+        session: fixture.session,
+        onShowLibrary: () => shown++,
+      );
+      await tester.tap(find.text('Choose files'));
+      expect(shown, 1);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -180,7 +194,7 @@ void main() {
       expect(recovered.jobs.records.single.state, JobState.interrupted);
       expect(find.text('Needs attention'), findsOneWidget);
       expect(find.text('Conversion interrupted'), findsOneWidget);
-      expect(find.text('Nothing in the queue'), findsNothing);
+      expect(find.text('Nothing converting'), findsNothing);
       await tester.tap(find.text('Conversion interrupted'));
       expect(opened, [original!.id]);
       // Opening only navigates: nothing restarts by itself.
@@ -212,12 +226,23 @@ void main() {
       expect(done.state, JobState.completed);
       final opened = <String?>[];
       await mountQueue(tester, session: fixture.session, onOpen: opened.add);
+      // The Library link is hidden until a callback is provided.
+      expect(find.text('See all in Library'), findsNothing);
+      var shown = 0;
+      await mountQueue(
+        tester,
+        session: fixture.session,
+        onOpen: opened.add,
+        onShowLibrary: () => shown++,
+      );
       expect(find.text('Needs attention'), findsOneWidget);
       expect(find.text('Conversion canceled'), findsOneWidget);
-      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Recent'), findsOneWidget);
       expect(find.text('4 bytes · Converted to MP4'), findsOneWidget);
       expect(find.text('See all in Library'), findsOneWidget);
       expect(find.text('Nothing is converting right now.'), findsNothing);
+      await tester.tap(find.text('See all in Library'));
+      expect(shown, 1);
       await tester.tap(find.text('4 bytes · Converted to MP4'));
       await tester.tap(find.text('Conversion canceled'));
       expect(opened, [done.id, canceled.id]);
@@ -257,9 +282,9 @@ void main() {
       await tester.runAsync(() => fixture.session.convertVideo(plan));
       await mountQueue(tester, session: fixture.session);
       expect(find.text('Nothing is converting right now.'), findsOneWidget);
-      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Recent'), findsOneWidget);
       expect(find.text('Needs attention'), findsNothing);
-      expect(find.text('Nothing in the queue'), findsNothing);
+      expect(find.text('Nothing converting'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -288,7 +313,7 @@ void main() {
             .value,
         .5,
       );
-      expect(find.text('Nothing in the queue'), findsNothing);
+      expect(find.text('Nothing converting'), findsNothing);
       fixture.engine.reportProgress!(1);
       await tester.pump();
       expect(find.text('99%'), findsOneWidget);
@@ -322,7 +347,7 @@ void main() {
       await startRunning(tester);
       final opened = <String?>[];
       await mountQueue(tester, session: fixture.session, onOpen: opened.add);
-      await tester.tap(find.text('Stop'));
+      await tester.tap(find.byTooltip('Stop'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Cancel this conversion?'), findsOneWidget);
@@ -336,7 +361,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(fixture.engine.cancelCount, 0);
       expect(fixture.session.isCancelingConversion, isFalse);
-      await tester.tap(find.text('Stop'));
+      await tester.tap(find.byTooltip('Stop'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Stop conversion'));
@@ -352,7 +377,7 @@ void main() {
       expect(find.text('Converting to MP4 · Stopping'), findsOneWidget);
       expect(
         tester
-            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Stop'))
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.stop))
             .onPressed,
         isNull,
       );
@@ -377,8 +402,8 @@ void main() {
       await tester.pump();
       expect(find.text('Beach_day.mov'), findsOneWidget);
       expect(find.text('Converting to MP4 · Step 2 of 3'), findsOneWidget);
-      await tester.ensureVisible(find.text('Cancel conversion'));
-      await tester.tap(find.text('Cancel conversion'));
+      await tester.ensureVisible(find.byTooltip('Cancel conversion'));
+      await tester.tap(find.byTooltip('Cancel conversion'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Cancel this conversion?'), findsOneWidget);
@@ -532,7 +557,9 @@ void main() {
                 ),
               );
               await audit('Queue with a running job');
-              await tester.tap(find.text('Stop'));
+              await tester.ensureVisible(find.byTooltip('Stop'));
+              await tester.pump();
+              await tester.tap(find.byTooltip('Stop'));
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 400));
               expect(find.text('Cancel this conversion?'), findsOneWidget);
@@ -554,7 +581,7 @@ void main() {
                 isTrue,
               );
               await audit('Processing');
-              final cancel = find.text('Cancel conversion');
+              final cancel = find.byTooltip('Cancel conversion');
               await tester.ensureVisible(cancel);
               await tester.pump();
               await tester.tap(cancel);
@@ -640,26 +667,20 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: ResultView(controller: controller)),
       );
-      expect(find.text('Your audio is ready.'), findsOneWidget);
+      expect(find.byKey(const Key('result-open')), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Beach_day.m4a'), findsOneWidget);
+      // Duration is shown once, on the preview, not repeated beside the name.
       expect(
-        find.text('Checked on this phone. Kept in your Library.'),
+        find.descendant(
+          of: find.byType(ResultPreview),
+          matching: find.text('1:42'),
+        ),
         findsOneWidget,
       );
-      expect(find.text('Beach_day.m4a'), findsOneWidget);
-      final previewDuration = find.descendant(
-        of: find.byType(ResultPreview),
-        matching: find.text('01:42'),
-      );
-      expect(previewDuration, findsOneWidget);
-      expect(
-        find
-            .text('01:42')
-            .evaluate()
-            .where((element) => !previewDuration.evaluate().contains(element)),
-        hasLength(1),
-      );
-      expect(find.widgetWithText(OutlinedButton, 'Details'), findsOneWidget);
-      expect(find.text('Listen to audio'), findsOneWidget);
+      expect(find.text('1:42'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Media details'), findsOneWidget);
+      expect(find.byKey(const Key('result-open')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       controller.dispose();
     });
@@ -691,8 +712,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: ResultView(controller: controller)),
       );
-      expect(find.textContaining('100.0% larger'), findsOneWidget);
-      expect(find.textContaining('smaller · saved'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('larger'), findsOneWidget);
+      expect(find.text('smaller'), findsNothing);
+      expect(find.textContaining('Saved '), findsNothing);
       expect(find.text('Try Make smaller for a smaller file.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       controller.dispose();

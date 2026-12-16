@@ -11,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.MessageDigest
+import java.util.regex.Pattern
 
 /** Normal-main product checks, never a harness entry point. Host owns exact
  * app/data backup + restore. This suite never installs, clears, deletes, saves
@@ -83,6 +84,25 @@ class Phase2ShellUiTest {
         }
         throw AssertionError("Missing enabled own-app action: $label")
     }
+    /** Current input's NativeUiIds.input(attempt, action) control, any role. The
+     * encoded attempt has no dot and By.res matches the whole id, so
+     * edit-trim-start never matches edit-trim-start-handle. */
+    private fun inputAction(action: String): UiObject2 {
+        val selector = By.pkg(context.packageName)
+            .res(Pattern.compile("clipsail\\.input\\.id-[^.]+\\." + Pattern.quote(action))).enabled(true).clickable(true)
+        repeat(16) {
+            check(device.currentPackageName == context.packageName) { "Unrelated foreground application" }
+            val nodes = device.findObjects(selector).filter { it.visibleBounds.height() >= 40 }
+            check(nodes.size <= 1) { "Ambiguous input control: $action" }
+            if (nodes.size == 1) return nodes.single()
+            device.findObject(By.pkg(context.packageName).scrollable(true))?.scroll(Direction.DOWN, .45f)
+            device.waitForIdle(300)
+        }
+        capture("missing-input-control"); throw AssertionError("Missing enabled input control: $action")
+    }
+    private fun route(id: String) = await("Missing route: $id", 30_000) {
+        device.currentPackageName == context.packageName && device.hasObject(By.pkg(context.packageName).res(id))
+    }
     private fun has(label: String) = device.hasObject(By.descStartsWith(label)) || device.hasObject(By.textStartsWith(label))
     private fun status(label: String, timeout: Long = 30_000) {
         val until = System.currentTimeMillis() + timeout
@@ -108,7 +128,7 @@ class Phase2ShellUiTest {
         throw AssertionError("Missing measured metadata: $label")
     }
     private fun inspectEditedResult() {
-        action("Details").click(); status("Media details"); status("Duration: 2.000 s")
+        action("Media details").click(); status("Media details"); status("Duration: 2.000 s")
         measured("Duration: 2.000 s")
         measured("Video 1 codec: h264")
         measured("Video 1 dimensions: 240 × 320 pixels (encoded)")
@@ -125,7 +145,7 @@ class Phase2ShellUiTest {
         measured("Audio 1 sample rate: 44100 Hz")
         measured("Audio 1 channels: 1 channels")
         capture("inspector-measured-original")
-        device.pressBack(); status("Your video is ready.")
+        device.pressBack(); status("Open video")
     }
     private fun openFiles() {
         if (has("Browse files")) action("Browse files").click()
@@ -174,9 +194,12 @@ class Phase2ShellUiTest {
         }
         status("Imported copy verified.", 90_000)
     }
-    private fun trim(label: String, value: String) {
-        action(label).click(); status(if (label == "Start ") "Trim start" else "Trim end")
-        val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000) ?: error("Trim field missing")
+    private fun trim(edit: String, value: String) {
+        inputAction("edit-$edit").click()
+        // The strip's handle and time button also read "Trim start"/"Trim end".
+        // The modal dialog hides them, so check its title after its field.
+        val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 30_000) ?: error("Trim field missing")
+        status(if (edit == "trim-start") "Trim start" else "Trim end")
         field.text = value
         action("Apply").click()
     }
@@ -207,13 +230,15 @@ class Phase2ShellUiTest {
         assertEquals(priorJobs, jobs().keys)
     }
     @Test fun realInputEditedResultAndSelectedResultsNavigation() {
-        openFiles(); input(); action("Convert to MP4").click(); status("Ready to convert.")
-        trim("Start ", "0.5"); trim("End ", "2.5"); action("Rotate").click(); action("No sound").click()
+        openFiles(); input(); action("Convert to MP4").click(); route("clipsail.route.configure")
+        trim("trim-start", "0.5"); trim("trim-end", "2.5"); action("Rotate").click(); action("No sound").click()
         capture("reviewed-edits"); assertEquals(priorJobs, jobs().keys)
-        action("Convert to MP4").click()
+        val start = inputAction("start")
+        assertTrue("Start must name the reviewed task", (start.contentDescription ?: start.text).orEmpty().startsWith("Convert to MP4"))
+        start.click()
         await("One completed edited result", 180_000) { val added = jobs().filterKeys { it !in priorJobs }; added.size == 1 && added.values.single().getString("state") == "completed" }
         val job = jobs().filterKeys { it !in priorJobs }.values.single(); verify(job, true)
-        status("Conversion complete"); action("View result").click(); status("Your video is ready."); capture("edited-result"); inspectEditedResult()
+        status("Conversion complete"); action("View result").click(); status("Open video"); capture("edited-result"); inspectEditedResult()
         action("Convert another file").click(); action("Select results").click(); status("Save or share completed results")
         capture("selected-results-free-route")
         assertEquals("No external action requested", "none", jobs().getValue(job.getString("id")).getString("exportState"))

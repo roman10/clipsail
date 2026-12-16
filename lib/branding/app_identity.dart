@@ -5,4 +5,5 @@ abstract final class AppIdentity {
   static const publisher = 'roman10';
   static const supportEmail = 'hello@clipsail.app';
   static const website = 'clipsail.app';
+  static const sourceRepository = 'roman10/clipsail';
 }

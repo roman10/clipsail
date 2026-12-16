@@ -81,13 +81,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Use preset'),
+        find.text('Presets'),
         180,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(find.text('Use preset'));
+      await tester.ensureVisible(find.text('Presets'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Use preset'));
+      await tester.tap(find.text('Presets'));
       await settlePresetIo(tester);
       await tester.scrollUntilVisible(
         find.text('Portrait crop'),
@@ -206,13 +206,17 @@ void main() {
       await tester.tap(find.text('Rotate'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Save as preset'),
+        find.text('Presets'),
         180,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(find.text('Save as preset'));
+      await tester.ensureVisible(find.text('Presets'));
       await tester.pumpAndSettle();
       await settleMediaSetup(tester, fixture.session);
+      // One Presets row opens the manager, which offers Save as preset.
+      await tester.tap(find.text('Presets'));
+      await settlePresetIo(tester);
+      expect(find.byType(PresetsPage), findsOneWidget);
       await tester.tap(find.text('Save as preset'));
       // A ready autofocus field can keep scheduling caret animation frames.
       await settlePresetIo(tester, savingDialog: true);
@@ -280,6 +284,7 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('Presets'), findsNothing);
     expect(find.text('Use preset'), findsNothing);
     expect(find.text('Save as preset'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -323,14 +328,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Save as preset'),
+      find.text('Presets'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
     final oldSave = tester
-        .widget<SetupActionRow>(
-          find.widgetWithText(SetupActionRow, 'Save as preset'),
-        )
+        .widget<SetupActionRow>(find.widgetWithText(SetupActionRow, 'Presets'))
         .onPressed!;
     await tester.scrollUntilVisible(
       find.text('Rotate'),

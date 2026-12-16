@@ -5,6 +5,7 @@ import 'package:video_converter/features/configure/advanced_video_controls.dart'
 import 'package:video_converter/features/configure/advanced_audio_controls.dart';
 import 'package:video_converter/features/configure/audio_configure_page.dart';
 import 'package:video_converter/features/configure/audio_conversion_plan.dart';
+import 'package:video_converter/features/configure/setup_bar.dart';
 import 'package:video_converter/inputs/input_types.dart';
 import 'package:video_converter/media/media_engine.dart';
 
@@ -294,15 +295,15 @@ void main() {
             )
             .onPressed!;
         await tester.scrollUntilVisible(
-          find.text('WAV · uncompressed PCM'),
+          find.text('WAV'),
           180,
           scrollable: mediaSetupScrollable(),
         );
-        await tester.ensureVisible(find.text('WAV · uncompressed PCM'));
+        await tester.ensureVisible(find.text('WAV'));
         await tester.pumpAndSettle();
         await settleMediaSetup(tester, fixture.session);
         expect(fixture.session.isBusy, isFalse);
-        await tester.tap(find.text('WAV · uncompressed PCM'));
+        await tester.tap(find.text('WAV'));
         oldStart();
         expect(applied, isNull);
         await tester.pumpAndSettle();
@@ -344,15 +345,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('WAV · uncompressed PCM'),
-          180,
-        );
-        await tester.ensureVisible(find.text('WAV · uncompressed PCM'));
+        await tester.scrollUntilVisible(find.text('WAV'), 180);
+        await tester.ensureVisible(find.text('WAV'));
         await tester.pumpAndSettle();
         await settleMediaSetup(tester, fixture.session);
         expect(fixture.session.isBusy, isFalse);
-        await tester.tap(find.text('WAV · uncompressed PCM'));
+        await tester.tap(find.text('WAV'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('Advanced audio'), 180);
         await tester.ensureVisible(find.text('Advanced audio'));
@@ -379,11 +377,17 @@ void main() {
           delta: -180,
         );
         expect(find.textContaining('16000 Hz · mono'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('M4A · AAC audio'), -180);
-        await tester.ensureVisible(find.text('M4A · AAC audio'));
+        // The reviewed output is named in the Start bar, not a separate
+        // Output section.
+        expect(
+          tester.widget<SetupBar>(find.byType(SetupBar)).summary,
+          matches(RegExp(r'^≈ .+ · WAV · 16-bit PCM · 16000 Hz · mono · ')),
+        );
+        await tester.scrollUntilVisible(find.text('M4A'), -180);
+        await tester.ensureVisible(find.text('M4A'));
         await tester.pumpAndSettle();
         await settleMediaSetup(tester, fixture.session);
-        await tester.tap(find.text('M4A · AAC audio'));
+        await tester.tap(find.text('M4A'));
         await tester.pumpAndSettle();
         expect(
           find.textContaining('AAC bitrate reset to 96 kb/s'),

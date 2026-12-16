@@ -5,6 +5,7 @@ import '../../jobs/job_record.dart';
 import '../../media/result_artifact.dart';
 import '../../platform/file_types.dart';
 import '../../platform/export_name.dart';
+import '../library/library_model.dart';
 import '../../app/feature_policy.dart';
 import '../../jobs/compression_preset.dart';
 
@@ -165,6 +166,22 @@ class ResultController extends ChangeNotifier {
         ResultAction.sharing,
         ResultAction.checking,
       }.contains(action);
+
+  /// Name offered when the result has not been renamed: the original's name
+  /// with the output extension and, if that would equal the original, a task
+  /// suffix (see [defaultResultName]).
+  String get defaultName {
+    final current = job;
+    final input = current == null ? null : session.jobDisplayName(current);
+    return input == null
+        ? 'Converted'
+        : defaultResultName(
+            current,
+            input,
+            artifact!.result.file.path.split('.').last,
+          );
+  }
+
   String normalizedName(String raw) =>
       ExportName.normalize(raw, artifact!.result.file.path.split('.').last);
 

@@ -159,8 +159,8 @@ void main() {
               tester.getSemantics(progress).getSemanticsData().value,
               '50',
             );
-            await reveal(tester, find.text('Cancel conversion'));
-            activate(tester, find.text('Cancel conversion'));
+            await reveal(tester, find.byTooltip('Cancel conversion'));
+            activate(tester, find.byTooltip('Cancel conversion'));
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 400));
             expect(tester.takeException(), isNull);

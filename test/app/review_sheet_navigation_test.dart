@@ -268,10 +268,7 @@ void main() {
             await tester.tap(find.text('View result'));
             await _drain(
               tester,
-              () => find
-                  .text(audio ? 'Your audio is ready.' : 'Your video is ready.')
-                  .evaluate()
-                  .isNotEmpty,
+              () => find.byKey(const Key('result-open')).evaluate().isNotEmpty,
             );
             await _drain(
               tester,
@@ -435,7 +432,7 @@ void main() {
         );
         await _drain(
           tester,
-          () => find.text('Your video is ready.').evaluate().isNotEmpty,
+          () => find.byKey(const Key('result-open')).evaluate().isNotEmpty,
         );
         await _drain(
           tester,
@@ -465,10 +462,10 @@ void main() {
         await tester.scrollUntilVisible(find.text('Convert another file'), 200);
         expect(
           tester
-              .widget<TextButton>(
-                find.widgetWithText(TextButton, 'Convert another file'),
+              .widget<ListTile>(
+                find.widgetWithText(ListTile, 'Convert another file'),
               )
-              .onPressed,
+              .onTap,
           isNull,
         );
         expect(

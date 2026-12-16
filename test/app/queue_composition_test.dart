@@ -211,6 +211,16 @@ Finder _action(String id, String label) => find.descendant(
   of: _row(id),
   matching: find.widgetWithText(TextButton, label),
 );
+
+/// Long-presses a row and picks one of its menu entries.
+Future<void> _menu(WidgetTester tester, String id, String label) async {
+  await tester.longPress(_row(id));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+}
+
+Finder _removeButton(String id) =>
+    find.descendant(of: _row(id), matching: find.byIcon(Icons.close));
 Future<void> _reveal(WidgetTester tester, Finder finder) async {
   final page = find.byType(BatchResultsPage).evaluate().isNotEmpty
       ? find.byType(BatchResultsPage)
@@ -256,14 +266,25 @@ void main() {
         try {
           await _mount(tester, p, platform);
           expect(find.text('Now'), findsNothing);
-          for (final label in [
-            'Up next',
-            'Needs attention',
-            'Done',
-            'Removed',
-          ]) {
+          for (final label in ['Up next', 'Needs attention', 'Done']) {
             expect(find.text(label), findsOneWidget);
           }
+          // Removed members collapse to one line until the user asks.
+          expect(find.text('1 removed'), findsOneWidget);
+          expect(find.text('Removed'), findsNothing);
+          expect(
+            find.byKey(ValueKey('queue-member-${p.removed.id}')),
+            findsNothing,
+          );
+          expect(find.text('0 processing'), findsNothing);
+          await tester.tap(find.text('Show'));
+          await tester.pump();
+          expect(
+            find.byKey(ValueKey('queue-member-${p.removed.id}')),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('Hide'));
+          await tester.pump();
           expect(
             tester.getTopLeft(find.text('Up next')).dy,
             lessThan(tester.getTopLeft(find.text('Needs attention')).dy),
@@ -272,11 +293,12 @@ void main() {
             tester.getTopLeft(find.text('Needs attention')).dy,
             lessThan(tester.getTopLeft(find.text('Done')).dy),
           );
-          expect(find.text('Continue queue'), findsOneWidget);
+          expect(find.text('Continue · 3 left'), findsOneWidget);
+          expect(find.textContaining('Paused ·'), findsOneWidget);
           expect(find.text('1 done'), findsOneWidget);
           expect(find.text('3 waiting'), findsOneWidget);
           expect(f.engine.videoCount, 2);
-          await tester.tap(_action(p.failed.id, 'Retry this file'));
+          await tester.tap(_action(p.failed.id, 'Retry'));
           await _wait(
             tester,
             () =>
@@ -289,7 +311,7 @@ void main() {
             f.engine.videoCount,
             2,
           ); // Retry queues a reviewed attempt; it never starts it.
-          await tester.tap(find.widgetWithText(FilledButton, 'Save 1 done'));
+          await tester.tap(find.widgetWithText(FilledButton, 'Save 1 result'));
           await _wait(
             tester,
             () =>
@@ -339,10 +361,7 @@ void main() {
                 .singleWhere((job) => job.isActive)
                 .id;
             final probes = f.engine.probeCount;
-            final view = find.descendant(
-              of: _row(p.done.id),
-              matching: find.widgetWithText(OutlinedButton, 'View result'),
-            );
+            final view = _row(p.done.id);
             await _reveal(tester, view);
             await tester.tap(view);
             await _wait(
@@ -363,16 +382,22 @@ void main() {
             expect(find.text('Queue-done.mp4'), findsOneWidget);
             expect(controller.actionsBlocked, isTrue);
             expect(controller.navigationBlocked, isFalse);
-            for (final label in ['Save to Files', 'Share', 'Rename result']) {
-              final button = find.widgetWithText(OutlinedButton, label);
-              expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+            for (final label in ['Save to Files', 'Share']) {
+              final button = find.widgetWithText(FilledButton, label);
+              expect(tester.widget<FilledButton>(button).onPressed, isNull);
             }
             expect(
               tester
-                  .widget<FilledButton>(
-                    find.widgetWithText(FilledButton, 'Open video'),
+                  .widget<IconButton>(
+                    find.widgetWithIcon(IconButton, Icons.edit_outlined),
                   )
                   .onPressed,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<InkWell>(find.byKey(const Key('result-open')))
+                  .onTap,
               isNull,
             );
             expect(
@@ -390,13 +415,13 @@ void main() {
             );
             expect(
               tester
-                  .widget<TextButton>(
-                    find.widgetWithText(TextButton, 'Save as preset'),
+                  .widget<ListTile>(
+                    find.widgetWithText(ListTile, 'Save as preset'),
                   )
-                  .onPressed,
+                  .onTap,
               isNull,
             );
-            final details = find.widgetWithText(OutlinedButton, 'Details');
+            final details = find.widgetWithText(ListTile, 'Media details');
             await tester.ensureVisible(details);
             await tester.tap(details);
             await _wait(
@@ -434,7 +459,7 @@ void main() {
             if (platform == TargetPlatform.iOS) {
               await tester.tap(find.widgetWithText(TextButton, 'Done'));
             } else {
-              final back = find.widgetWithText(TextButton, 'Back to queue');
+              final back = find.widgetWithText(ListTile, 'Back to queue');
               await tester.ensureVisible(back);
               await tester.tap(back);
             }
@@ -476,12 +501,13 @@ void main() {
         Future<void>? owner;
         try {
           await _mount(tester, p, platform);
-          final view = find.descendant(
-            of: _row(p.done.id),
-            matching: find.widgetWithText(OutlinedButton, 'View result'),
-          );
+          final view = _row(p.done.id);
           await _reveal(tester, view);
-          final callback = tester.widget<OutlinedButton>(view).onPressed!;
+          final callback = tester
+              .widget<InkWell>(
+                find.descendant(of: view, matching: find.byType(InkWell)),
+              )
+              .onTap!;
           owner = f.session.withAppTools(() => release.future);
           callback();
           await tester.pump();
@@ -514,23 +540,28 @@ void main() {
           expect(find.text('File checked'), findsOneWidget);
           expect(find.text('Checking the result plays'), findsOneWidget);
           expect(find.text('50%'), findsOneWidget);
-          expect(
-            find.textContaining(
-              'Keep ClipSail open to start the following file.',
-            ),
-            findsOneWidget,
-          );
+          // The processing policy lives in the page banner, not the card.
+          expect(find.textContaining('Keep this app open'), findsOneWidget);
+          expect(find.textContaining('File '), findsWidgets);
+          expect(find.text('Pause after this file'), findsOneWidget);
           expect(
             tester
                 .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Save 1 done'),
+                  find.widgetWithText(FilledButton, 'Save 1 result'),
                 )
                 .onPressed,
             isNull,
           );
-          await tester.tap(find.byType(Switch).first);
+          await tester.tap(find.text('Pause after this file'));
           await _wait(tester, () => f.session.queue.record!.stopAfterCurrent);
-          await tester.tap(_action(p.waiting.last.id, 'Move earlier'));
+          expect(find.text('Pausing after this file'), findsOneWidget);
+          // The toggle turns the pause off again, then on for the rest.
+          await tester.tap(find.text('Pausing after this file'));
+          await _wait(tester, () => !f.session.queue.record!.stopAfterCurrent);
+          expect(find.text('Pause after this file'), findsOneWidget);
+          await tester.tap(find.text('Pause after this file'));
+          await _wait(tester, () => f.session.queue.record!.stopAfterCurrent);
+          await _menu(tester, p.waiting.last.id, 'Move earlier');
           await _wait(
             tester,
             () =>
@@ -540,7 +571,7 @@ void main() {
                     .jobId ==
                 p.waiting.last.id,
           );
-          await tester.tap(_action(p.waiting[1].id, 'Remove'));
+          await tester.tap(_removeButton(p.waiting[1].id));
           await _wait(
             tester,
             () =>
@@ -555,10 +586,10 @@ void main() {
             tester,
             () =>
                 find.text('Now').evaluate().isEmpty &&
-                find.text('Continue queue').evaluate().isNotEmpty,
+                find.text('Continue · 1 left').evaluate().isNotEmpty,
           );
           expect(find.text('Now'), findsNothing);
-          expect(find.text('Continue queue'), findsOneWidget);
+          expect(find.text('Continue · 1 left'), findsOneWidget);
           expect(f.session.queue.record!.count(QueueMemberState.waiting), 1);
           expect(f.session.queue.record!.count(QueueMemberState.completed), 2);
           expect(
@@ -587,7 +618,7 @@ void main() {
                 f.session.jobs.store.file(p.done.resultPath!).writeAsBytes([9]),
           );
           await _mount(tester, p, platform, largeText: true);
-          final save = find.widgetWithText(FilledButton, 'Save 1 done');
+          final save = find.widgetWithText(FilledButton, 'Save 1 result');
           await _reveal(tester, save);
           expect(tester.getSize(save).height, greaterThanOrEqualTo(48));
           await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
@@ -650,9 +681,7 @@ void main() {
         await held.start(tester, f, cancelReleases: true);
         await tester.runAsync(() => f.session.queue.setStopAfterCurrent(true));
         await _mount(tester, p, TargetPlatform.iOS);
-        await tester.tap(
-          find.widgetWithText(OutlinedButton, 'Cancel this file'),
-        );
+        await tester.tap(find.byTooltip('Cancel this file'));
         await _wait(tester, () => !f.session.isBusy);
         await held.finish(tester);
         expect(find.text('Cancel this conversion?'), findsNothing);
@@ -691,7 +720,7 @@ void main() {
         await _mount(tester, p, TargetPlatform.iOS);
         final callback = tester
             .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Save 1 done'),
+              find.widgetWithText(FilledButton, 'Save 1 result'),
             )
             .onPressed!;
         owner = f.session.withAppTools(() => release.future);
@@ -703,7 +732,7 @@ void main() {
         release.complete();
         await owner;
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Save 1 done'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save 1 result'));
         await _wait(
           tester,
           () =>

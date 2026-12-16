@@ -244,10 +244,10 @@ class Phase2EditedResultV4UiTest {
     }
     private fun enterFiles() {
         library()
-        if (has("Add your first video")) {
+        if (has("What do you want to make?")) {
             check(actions("Browse files").size == 1) { "First-run Files entry missing" }
             val frame = stablePickerAction("Browse files")
-            check(has("Add your first video"))
+            check(has("What do you want to make?"))
             assertTrue(device.click(frame.centerX(), frame.centerY()))
         } else {
             check(actions("Browse files").isEmpty()) { "Mixed first-run/saved Library state" }
@@ -386,7 +386,7 @@ class Phase2EditedResultV4UiTest {
     private fun inspector() {
         val boundJobID = jobID; val boundResultSHA = resultSHA
         check(boundJobID.isNotEmpty() && hex(boundResultSHA, 64))
-        action("Details").click(); await("Media details") { ownForeground(); has("Media details") }
+        action("Media details").click(); await("Media details") { ownForeground(); has("Media details") }
         measured("Duration: 2.000 s"); measured("Video 1 codec: h264")
         measured("Video 1 dimensions: 240 × 320 pixels (encoded)"); measured("Video 1 frame rate: 30.0 fps")
         measured("Audio: None"); capture("inspector-measured-two-second-portrait-silent")
@@ -456,7 +456,7 @@ class Phase2EditedResultV4UiTest {
     @Test fun currentFilesEntryFreeEditExplicitStartMeasuredResultAndDoneEquivalentToLibraryV4() {
         pickExistingFixture(); reviewedSetup(); verifyNewResult()
         await("Actual completed processing UI") { ownForeground(); has("Conversion complete") && actions("View result").size == 1 }
-        action("View result").click(); await("Current verified Result") { ownForeground(); has("Your video is ready.") }
+        action("View result").click(); await("Current verified Result") { ownForeground(); has("Open video") }
         action("Open video") // Presence only: never launch platform viewer.
         capture("new-current-result-before-inspector"); checkpoint("committedResult")
         inspector()
